@@ -112,13 +112,23 @@ export class MatchHud {
 	}
 
 	update(state: GameState, player: ChampionState): void {
-		const blueKills = state.champions
-			.filter((c) => c.team === "blue")
+		const allyKills = state.champions
+			.filter((c) => c.team === player.team)
 			.reduce((s, c) => s + c.kills, 0);
-		const redKills = state.champions
-			.filter((c) => c.team === "red")
+		const enemyKills = state.champions
+			.filter((c) => c.team !== player.team)
 			.reduce((s, c) => s + c.kills, 0);
-		this.scoreEl.textContent = `${blueKills} : ${redKills}`;
+		const allySpan = document.createElement("span");
+		allySpan.className = "score-ally";
+		allySpan.textContent = String(allyKills);
+		const enemySpan = document.createElement("span");
+		enemySpan.className = "score-enemy";
+		enemySpan.textContent = String(enemyKills);
+		this.scoreEl.replaceChildren(
+			allySpan,
+			document.createTextNode(" : "),
+			enemySpan,
+		);
 		const mins = Math.floor(state.time / 60);
 		const secs = Math.floor(state.time % 60);
 		this.timeEl.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -134,9 +144,10 @@ export class MatchHud {
 
 		if (!this.scoreboard.hidden) {
 			const rows = state.champions.map((c) => {
+				const isAlly = c.team === player.team;
 				const row = document.createElement("div");
-				row.className = "sb-row";
-				row.textContent = `${c.team === "blue" ? "Синие" : "Красные"} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g`;
+				row.className = isAlly ? "sb-row sb-ally" : "sb-row sb-enemy";
+				row.textContent = `${isAlly ? "Союзники" : "Враги"} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g`;
 				return row;
 			});
 			this.scoreboard.replaceChildren(...rows);

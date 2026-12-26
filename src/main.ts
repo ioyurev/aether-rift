@@ -68,8 +68,12 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	specRow.append(btnThorn, btnVeyra);
 
 	const teamRow = createElement("div", "picker-row");
-	const btnBlue = createElement("button", "btn btn-primary", "Синие");
-	const btnRed = createElement("button", "btn", "Красные (поворот 180°)");
+	const btnBlue = createElement(
+		"button",
+		"btn btn-primary",
+		"Нижняя база (обычно)",
+	);
+	const btnRed = createElement("button", "btn", "Верхняя база (поворот 180°)");
 	btnBlue.type = "button";
 	btnRed.type = "button";
 	const syncTeam = (): void => {

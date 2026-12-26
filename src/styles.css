@@ -536,9 +536,27 @@ body {
 	display: none;
 }
 
+.score-ally {
+	color: #6bc4ff;
+}
+
+.score-enemy {
+	color: #ff858d;
+}
+
 .sb-row {
 	font-size: 13px;
 	color: #eef2f7;
+	padding-left: 8px;
+	border-left: 3px solid transparent;
+}
+
+.sb-ally {
+	border-left-color: #4ea8de;
+}
+
+.sb-enemy {
+	border-left-color: #e06c75;
 }
 
 @media (orientation: portrait) and (max-width: 900px) {

@@ -171,18 +171,6 @@ export class ArenaRenderer {
 			mctx.stroke();
 		}
 
-		// Base fountains
-		for (const team of ["blue", "red"] as const) {
-			const f = FOUNTAINS[team];
-			mctx.fillStyle =
-				team === "blue" ? "rgba(56, 152, 240, 0.2)" : "rgba(232, 86, 86, 0.2)";
-			mctx.beginPath();
-			mctx.arc(f.pos.x, f.pos.y, f.radius, 0, Math.PI * 2);
-			mctx.fill();
-			mctx.strokeStyle = team === "blue" ? "#4ea8de" : "#e06c75";
-			mctx.lineWidth = 10;
-			mctx.stroke();
-		}
 		mctx.restore();
 	}
 
@@ -265,6 +253,22 @@ export class ArenaRenderer {
 		}
 		ctx.drawImage(this.staticMap, 0, 0, MAP_SIZE, MAP_SIZE);
 		ctx.restore();
+
+		// Team-relative fountains: allies always blue, enemies always red
+		for (const team of ["blue", "red"] as const) {
+			const f = FOUNTAINS[team];
+			const fp = toClientCoords(f.pos, viewerTeam);
+			const isAlly = team === viewerTeam;
+			ctx.fillStyle = isAlly
+				? "rgba(56, 152, 240, 0.2)"
+				: "rgba(232, 86, 86, 0.2)";
+			ctx.beginPath();
+			ctx.arc(fp.x, fp.y, f.radius, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.strokeStyle = isAlly ? "#4ea8de" : "#e06c75";
+			ctx.lineWidth = 10;
+			ctx.stroke();
+		}
 
 		// Subtle animated river shimmer
 		ctx.strokeStyle = `rgba(110, 232, 245, ${0.12 + 0.06 * Math.sin(state.time * 2.4)})`;
