@@ -47,7 +47,7 @@ export class P2pLobbyPanel {
 		const createRoomBtn = document.createElement("button");
 		createRoomBtn.type = "button";
 		createRoomBtn.className = "btn btn-sm btn-primary";
-		createRoomBtn.textContent = "Создать комнату";
+		createRoomBtn.textContent = "Создать и скопировать";
 
 		const joinRoomBtn = document.createElement("button");
 		joinRoomBtn.type = "button";
@@ -179,9 +179,9 @@ export class P2pLobbyPanel {
 			roomInput.value = code;
 			const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
 			void navigator.clipboard?.writeText(inviteUrl);
-			this.statusEl.textContent = `Комната ${code} создана (ссылка скопирована). Ожидание соперника...`;
+			this.statusEl.textContent = `Комната ${code} создана (ссылка скопирована). Хост выберется автоматически...`;
 			void this.trystero
-				.connect(code, "host", { ...handlers, onRtt: callbacks.onRtt })
+				.connect(code, { ...handlers, onRtt: callbacks.onRtt })
 				.catch((err: unknown) => {
 					this.statusEl.textContent = `Ошибка комнаты: ${err instanceof Error ? err.message : String(err)}`;
 				});
@@ -193,9 +193,9 @@ export class P2pLobbyPanel {
 				this.statusEl.textContent = "Введите код комнаты от друга.";
 				return;
 			}
-			this.statusEl.textContent = `Подключение к комнате ${code}...`;
+			this.statusEl.textContent = `Подключение к ${code}, измерение задержки и автовыбор хоста...`;
 			void this.trystero
-				.connect(code, "client", { ...handlers, onRtt: callbacks.onRtt })
+				.connect(code, { ...handlers, onRtt: callbacks.onRtt })
 				.catch((err: unknown) => {
 					this.statusEl.textContent = `Ошибка входа: ${err instanceof Error ? err.message : String(err)}`;
 				});

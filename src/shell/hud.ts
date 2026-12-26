@@ -51,8 +51,8 @@ export class MatchHud {
 		this.goldEl.className = "gold-pill";
 
 		this.netEl = document.createElement("span");
-		this.netEl.className = "net-pill";
-		this.netEl.textContent = "Соло";
+		this.netEl.className = "net-pill is-good";
+		this.netEl.textContent = "0 мс";
 		const muteBtn = this.makeTopBtn("sound", "Звук", () => {
 			const muted = callbacks.onToggleMute();
 			muteBtn.replaceChildren(createIcon(muted ? "mute" : "sound", 16));
@@ -231,9 +231,14 @@ export class MatchHud {
 		ownedIds: readonly string[],
 		advice: AdvisorPlan,
 		onFountain: boolean,
-		netStatus = "Соло",
+		netStatus = "0 мс",
+		myPingMs = 0,
+		peerPings: Readonly<Record<string, number>> = {},
 	): void {
 		this.netEl.textContent = netStatus;
+		this.netEl.classList.toggle("is-good", myPingMs < 60);
+		this.netEl.classList.toggle("is-warn", myPingMs >= 60 && myPingMs <= 120);
+		this.netEl.classList.toggle("is-bad", myPingMs > 120);
 		this.currentQuickItem = advice.now?.item ?? null;
 		if (advice.now) {
 			const canAfford = canBuyItem(ownedIds, player.gold, advice.now.item);
@@ -304,7 +309,9 @@ export class MatchHud {
 				const isAlly = c.team === player.team;
 				const row = document.createElement("div");
 				row.className = isAlly ? "sb-row sb-ally" : "sb-row sb-enemy";
-				row.textContent = `${isAlly ? "Союзники" : "Враги"} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g`;
+				const pingVal = peerPings[c.id];
+				const pingText = pingVal !== undefined ? `${pingVal} мс` : "Бот";
+				row.textContent = `${isAlly ? "Союзники" : "Враги"} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g · ${pingText}`;
 				return row;
 			});
 			this.scoreboard.replaceChildren(

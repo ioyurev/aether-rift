@@ -1,6 +1,6 @@
 import "./styles.css";
 import { computeBotCommands, createBotMemory } from "./core/bots";
-import { CHAMPIONS, getChampionSpec } from "./core/champions";
+import { getChampionSpec } from "./core/champions";
 import { AdvisorSession, type EnemySummary } from "./core/item-advisor";
 import { canBuyItem, getItemSpec, type ItemSpec } from "./core/items";
 import {
@@ -25,11 +25,7 @@ import {
 	getTeamChat,
 	tickSignals,
 } from "./core/pings";
-import {
-	CHAMPION_DEFAULT_KEYSTONE,
-	KEYSTONES,
-	type KeystoneId,
-} from "./core/runes";
+import { CHAMPION_DEFAULT_KEYSTONE, type KeystoneId } from "./core/runes";
 import {
 	createMatchState,
 	SIM_TICK_DT,
@@ -45,7 +41,9 @@ import { createVisionState, tickVision } from "./core/vision";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { GameAudio } from "./shell/audio";
 import { createAudioSettingsPanel } from "./shell/audio-ui";
+import { ChampionOverlay, createChampionEmblem } from "./shell/champion-ui";
 import { MatchHud } from "./shell/hud";
+import { createIcon } from "./shell/icons";
 import { DesktopInputController } from "./shell/input-desktop";
 import { MobileInputController } from "./shell/input-mobile";
 import { P2pLobbyPanel } from "./shell/lobby-ui";
@@ -69,178 +67,93 @@ function createElement<K extends keyof HTMLElementTagNameMap>(
 }
 
 function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
-	const shell = createElement("main", "shell");
-
-	const header = createElement("header", "shell-header");
-	header.append(
-		createElement("h1", undefined, strings.appTitle),
-		createElement("p", "tagline", strings.tagline),
-	);
-
-	const statusCard = createElement("section", "status-card");
-	statusCard.append(
-		createElement("h2", undefined, strings.statusHeading),
-		createElement("p", undefined, strings.statusBody),
-	);
-
-	const actions = createElement("div", "actions");
-
 	let selectedSpec = "thorn";
 	let selectedKeystone: KeystoneId =
 		CHAMPION_DEFAULT_KEYSTONE.thorn ?? "sustained";
 	let selectedSpell2: SummonerSpellId = "heal";
 
-	const specRow = createElement("div", "picker-row");
-	const roleNames: Readonly<Record<string, string>> = {
-		top: "Топ",
-		jungle: "Лес",
-		mid: "Мид",
-		bot: "Бот",
-		support: "Саппорт",
-	};
-	const specButtons = Object.values(CHAMPIONS).map((ch) => {
-		const b = createElement(
-			"button",
-			"btn btn-sm",
-			`${ch.name} (${roleNames[ch.role] ?? ch.role})`,
-		);
-		b.type = "button";
-		b.addEventListener("click", () => {
-			selectedSpec = ch.id;
-			selectedKeystone = CHAMPION_DEFAULT_KEYSTONE[ch.id] ?? "sustained";
-			selectedSpell2 = ch.role === "jungle" ? "smite" : "heal";
-			syncPickers();
-		});
-		specRow.append(b);
-		return { id: ch.id, btn: b };
-	});
-
-	const runeRow = createElement("div", "picker-row");
-	const runeButtons = Object.values(KEYSTONES).map((ks) => {
-		const b = createElement("button", "btn btn-sm", ks.name);
-		b.type = "button";
-		b.title = ks.triggerEffect;
-		b.addEventListener("click", () => {
-			selectedKeystone = ks.id;
-			syncPickers();
-		});
-		runeRow.append(b);
-		return { id: ks.id, btn: b };
-	});
-
-	const spellRow = createElement("div", "picker-row");
-	const spellChoices: ReadonlyArray<{
-		readonly id: SummonerSpellId;
-		readonly label: string;
-	}> = [
-		{ id: "heal", label: "Лечение" },
-		{ id: "smite", label: "Кара" },
-		{ id: "ignite", label: "Поджог" },
-	];
-	const spellButtons = spellChoices.map((sc) => {
-		const b = createElement("button", "btn btn-sm", sc.label);
-		b.type = "button";
-		b.addEventListener("click", () => {
-			selectedSpell2 = sc.id;
-			syncPickers();
-		});
-		spellRow.append(b);
-		return { id: sc.id, btn: b };
-	});
-
-	const syncPickers = (): void => {
-		for (const x of specButtons) {
-			x.btn.classList.toggle("btn-primary", x.id === selectedSpec);
+	const hub = createElement("main", "hub-screen");
+	const bgCanvas = createElement("canvas", "hub-bg");
+	const vignette = createElement("div", "hub-vignette");
+	let bgRaf = 0;
+	const drawBg = (ts: number): void => {
+		const w = Math.max(320, window.innerWidth);
+		const h = Math.max(240, window.innerHeight);
+		if (bgCanvas.width !== w || bgCanvas.height !== h) {
+			bgCanvas.width = w;
+			bgCanvas.height = h;
 		}
-		for (const x of runeButtons) {
-			x.btn.classList.toggle("btn-primary", x.id === selectedKeystone);
-		}
-		for (const x of spellButtons) {
-			x.btn.classList.toggle("btn-primary", x.id === selectedSpell2);
-		}
-	};
-	syncPickers();
-
-	const enterBtn = createElement(
-		"button",
-		"btn btn-primary",
-		strings.enterMatchDisabled,
-	);
-	enterBtn.type = "button";
-	enterBtn.title = strings.enterMatchReason;
-	enterBtn.addEventListener("click", () => {
-		const assignedTeam: Team = Math.random() < 0.5 ? "blue" : "red";
-		startMatch(
-			root,
-			strings,
-			selectedSpec,
-			assignedTeam,
-			selectedKeystone,
-			selectedSpell2,
-		);
-	});
-
-	const fullscreenBtn = createElement("button", "btn", strings.fullscreenEnter);
-	fullscreenBtn.type = "button";
-
-	const canFullscreen =
-		typeof document.fullscreenEnabled === "boolean" &&
-		document.fullscreenEnabled &&
-		typeof document.documentElement.requestFullscreen === "function";
-
-	if (!canFullscreen) {
-		fullscreenBtn.disabled = true;
-		fullscreenBtn.textContent = strings.fullscreenUnsupported;
-	} else {
-		const syncFullscreenLabel = (): void => {
-			fullscreenBtn.textContent = document.fullscreenElement
-				? strings.fullscreenExit
-				: strings.fullscreenEnter;
-		};
-
-		fullscreenBtn.addEventListener("click", () => {
-			if (document.fullscreenElement) {
-				void document.exitFullscreen();
-			} else {
-				void document.documentElement.requestFullscreen();
+		const ctx = bgCanvas.getContext("2d");
+		if (ctx) {
+			const t = ts * 0.0005;
+			ctx.fillStyle = "#0e1520";
+			ctx.fillRect(0, 0, w, h);
+			ctx.strokeStyle = "rgba(42, 138, 174, 0.28)";
+			ctx.lineWidth = Math.max(70, h * 0.22);
+			ctx.beginPath();
+			ctx.moveTo(w * 0.05, h * 0.95);
+			ctx.lineTo(w * 0.95, h * 0.05);
+			ctx.stroke();
+			ctx.strokeStyle = "rgba(110, 224, 245, 0.22)";
+			ctx.lineWidth = 10;
+			ctx.setLineDash([28, 42]);
+			ctx.lineDashOffset = -t * 90;
+			ctx.stroke();
+			ctx.setLineDash([]);
+			for (let i = 0; i < 20; i += 1) {
+				const px = ((i * 197 + t * 26 * (1 + (i % 3))) % (w + 40)) - 20;
+				const py = ((i * 131 + Math.sin(t + i) * 32) % (h + 40)) - 20;
+				ctx.fillStyle =
+					i % 2 === 0
+						? "rgba(124, 210, 255, 0.35)"
+						: "rgba(242, 201, 107, 0.28)";
+				ctx.beginPath();
+				ctx.arc(px, py, 2.5 + (i % 3), 0, Math.PI * 2);
+				ctx.fill();
 			}
+		}
+		bgRaf = requestAnimationFrame(drawBg);
+	};
+	bgRaf = requestAnimationFrame(drawBg);
+
+	const wrapModal = (titleText: string, content: HTMLElement): HTMLElement => {
+		const modal = createElement("section", "hub-modal");
+		modal.hidden = true;
+		const card = createElement("div", "hub-modal-card");
+		const head = createElement("div", "shop-header");
+		const title = createElement("strong", undefined, titleText);
+		const close = createElement("button", "btn btn-sm", "Закрыть");
+		close.type = "button";
+		close.addEventListener("click", () => {
+			modal.hidden = true;
 		});
-		document.addEventListener("fullscreenchange", syncFullscreenLabel);
-	}
+		head.append(title, close);
+		card.append(head, content);
+		modal.append(card);
+		return modal;
+	};
 
-	const guideSection = createElement("section", "guide");
-	guideSection.hidden = true;
-	guideSection.append(createElement("h2", undefined, strings.controlsHeading));
-
-	const guideList = createElement("ul", "guide-list");
+	const helpBox = createElement("div", "guide");
+	helpBox.append(createElement("h2", undefined, strings.controlsHeading));
+	const helpList = createElement("ul", "guide-list");
 	for (const item of strings.controls) {
 		const li = createElement("li");
-		const strong = createElement("strong", undefined, `${item.label}: `);
-		li.append(strong, document.createTextNode(item.detail));
-		guideList.append(li);
+		li.append(
+			createElement("strong", undefined, `${item.label}: `),
+			document.createTextNode(item.detail),
+		);
+		helpList.append(li);
 	}
-
-	guideSection.append(
-		guideList,
+	helpBox.append(
+		helpList,
 		createElement("h2", undefined, strings.p2pHeading),
 		createElement("p", undefined, strings.p2pSummary),
 	);
-
-	const guideBtn = createElement("button", "btn", strings.guideToggleShow);
-	guideBtn.type = "button";
-	guideBtn.setAttribute("aria-expanded", "false");
-	guideBtn.addEventListener("click", () => {
-		const nextHidden = !guideSection.hidden;
-		guideSection.hidden = nextHidden;
-		guideBtn.textContent = nextHidden
-			? strings.guideToggleShow
-			: strings.guideToggleHide;
-		guideBtn.setAttribute("aria-expanded", String(!nextHidden));
-	});
-
-	actions.append(enterBtn, fullscreenBtn, guideBtn);
-
-	const reasonLine = createElement("p", "hint-line", strings.enterMatchReason);
+	const helpModal = wrapModal("Справка", helpBox);
+	const audioModal = wrapModal(
+		"Настройки звука",
+		createAudioSettingsPanel(appAudio),
+	);
 
 	let remoteInput: ClientInputPacket | null = null;
 	let netCloseReason: string | null = null;
@@ -250,9 +163,10 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 
 	const lobby = new P2pLobbyPanel({
 		onConnected: (link) => {
+			cancelAnimationFrame(bgRaf);
 			activeLink = link;
 			netCloseReason = null;
-			netRttMs = null;
+			netRttMs = 0;
 			const assignedTeam: Team = link.role === "host" ? "blue" : "red";
 			startMatch(
 				root,
@@ -295,35 +209,117 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			netRttMs = ms;
 		},
 	});
+	const p2pModal = wrapModal("P2P-комната", lobby.root);
+	if (new URLSearchParams(window.location.search).get("room")) {
+		p2pModal.hidden = false;
+	}
+
+	const emblemBtn = createElement("button", "hub-emblem-btn");
+	emblemBtn.type = "button";
+	const syncEmblem = (): void => {
+		const spec = getChampionSpec(selectedSpec);
+		const meta = createElement("div", "hub-emblem-meta");
+		meta.append(
+			createElement("strong", undefined, spec.name),
+			createElement("span", undefined, "Характеристики и умения ›"),
+		);
+		emblemBtn.replaceChildren(createChampionEmblem(spec, 44), meta);
+	};
+
+	const champOverlay = new ChampionOverlay({
+		initialSpecId: selectedSpec,
+		initialKeystone: selectedKeystone,
+		initialSpell2: selectedSpell2,
+		onApply: (specId, keystone, spell2) => {
+			selectedSpec = specId;
+			selectedKeystone = keystone;
+			selectedSpell2 = spell2;
+			syncEmblem();
+		},
+	});
+	emblemBtn.addEventListener("click", () => champOverlay.open());
+	syncEmblem();
+
+	const topIcons = createElement("div", "hub-top-icons");
+	const makeHubIcon = (
+		icon: string,
+		label: string,
+		onClick: () => void,
+	): HTMLButtonElement => {
+		const b = createElement("button", "hud-icon-btn");
+		b.type = "button";
+		b.setAttribute("aria-label", label);
+		b.append(createIcon(icon, 18));
+		b.addEventListener("click", onClick);
+		return b;
+	};
+	topIcons.append(
+		makeHubIcon("sound", "Настройки звука", () => {
+			audioModal.hidden = false;
+		}),
+		makeHubIcon("tab", "Справка", () => {
+			helpModal.hidden = false;
+		}),
+		makeHubIcon("fullscreen", "На весь экран", () => {
+			if (document.fullscreenElement) {
+				void document.exitFullscreen();
+			} else if (document.fullscreenEnabled) {
+				void document.documentElement.requestFullscreen();
+			}
+		}),
+	);
+
+	const hero = createElement("div", "hub-hero");
+	hero.append(
+		createElement("h1", undefined, strings.appTitle),
+		createElement("p", "hub-tagline", "Веб-MOBA 5v5 без сервера"),
+		emblemBtn,
+	);
+
+	const actions = createElement("div", "hub-actions");
+	const playBtn = createElement(
+		"button",
+		"btn btn-primary hub-play-btn",
+		"Играть",
+	);
+	playBtn.type = "button";
+	playBtn.addEventListener("click", () => {
+		cancelAnimationFrame(bgRaf);
+		const assignedTeam: Team = Math.random() < 0.5 ? "blue" : "red";
+		startMatch(
+			root,
+			strings,
+			selectedSpec,
+			assignedTeam,
+			selectedKeystone,
+			selectedSpell2,
+		);
+	});
+	const p2pBtn = createElement("button", "btn", "P2P-комната");
+	p2pBtn.type = "button";
+	p2pBtn.addEventListener("click", () => {
+		p2pModal.hidden = false;
+	});
+	const champBtn = createElement("button", "btn", "Чемпионы");
+	champBtn.type = "button";
+	champBtn.addEventListener("click", () => champOverlay.open());
+	actions.append(playBtn, p2pBtn, champBtn);
 
 	appAudio.setMusicMood("lobby");
-	const soundDetails = createElement("details", "manual-sdp");
-	const soundSummary = createElement(
-		"summary",
-		undefined,
-		"Настройки звука (музыка, джинглы, диктор)",
-	);
-	soundDetails.append(soundSummary, createAudioSettingsPanel(appAudio));
-	shell.append(
-		header,
-		statusCard,
-		specRow,
-		runeRow,
-		spellRow,
-		actions,
-		lobby.root,
-		soundDetails,
-		reasonLine,
-		guideSection,
-	);
-
 	const rotateOverlay = createElement("aside", "rotate-overlay");
 	rotateOverlay.append(
 		createElement("h2", undefined, strings.rotateTitle),
 		createElement("p", undefined, strings.rotateHint),
 	);
-
-	root.replaceChildren(shell, rotateOverlay);
+	hub.append(bgCanvas, vignette, topIcons, hero, actions);
+	root.replaceChildren(
+		hub,
+		champOverlay.root,
+		p2pModal,
+		audioModal,
+		helpModal,
+		rotateOverlay,
+	);
 }
 
 const appAudio = new GameAudio();
@@ -776,15 +772,19 @@ function startMatch(
 				p2p.link.send(encodeSnapshotForTeam(state, vision, enemyTeam));
 			}
 		}
-		const rtt = p2p?.getRttMs();
-		const rttSuffix = rtt !== null && rtt !== undefined ? ` · ${rtt} мс` : "";
+		const rtt = p2p?.getRttMs() ?? 0;
+		const myPingMs = p2p && p2p.link.role === "client" ? rtt : 0;
 		const netLabel = p2p
 			? p2p.getCloseReason()
 				? "Офлайн"
 				: p2p.link.role === "host"
-					? `P2P Хост${rttSuffix}`
-					: `P2P Клиент${rttSuffix}`
-			: "Соло";
+					? `Хост · ${myPingMs} мс`
+					: `${myPingMs} мс`
+			: "0 мс";
+		const peerPings: Record<string, number> = { [player.id]: myPingMs };
+		if (p2p && remotePeerChampId && !p2p.getCloseReason()) {
+			peerPings[remotePeerChampId] = rtt;
+		}
 		if (cmd.castSlot || cmd.summonerIndex !== undefined) {
 			appAudio.unlock();
 			appAudio.playCast();
@@ -871,6 +871,8 @@ function startMatch(
 			advice,
 			onFountainNow,
 			netLabel,
+			myPingMs,
+			peerPings,
 		);
 		shop.update(
 			player,

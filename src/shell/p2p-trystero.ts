@@ -1,4 +1,5 @@
 import { joinRoom, type Room } from "trystero";
+import { electBestHost, type HostCandidate } from "../core/host-election";
 import type { P2pLink } from "./p2p-manual";
 
 const FAST_NOSTR_RELAYS = [
@@ -22,11 +23,28 @@ export class TrysteroRoomConnector {
 	private room: Room | null = null;
 	private pingTimer: number | null = null;
 
-	async connect(
-		roomCode: string,
-		role: "host" | "client",
-		handlers: TrysteroHandlers,
-	): Promise<void> {
+	private readLocalMetrics(peerId: string, avgRttMs: number): HostCandidate {
+		const nav = navigator as Navigator & {
+			connection?: { effectiveType?: string; downlink?: number };
+		};
+		const eff = nav.connection?.effectiveType;
+		const effectiveType: HostCandidate["effectiveType"] =
+			eff === "4g" || eff === "3g" || eff === "2g" || eff === "slow-2g"
+				? eff
+				: "unknown";
+		return {
+			peerId,
+			isDesktop: window.matchMedia?.("(pointer: fine)").matches ?? false,
+			effectiveType,
+			downlinkMbps:
+				typeof nav.connection?.downlink === "number"
+					? nav.connection.downlink
+					: 10,
+			avgRttMs,
+		};
+	}
+
+	async connect(roomCode: string, handlers: TrysteroHandlers): Promise<void> {
 		await this.leave();
 		const normalized = roomCode.trim().toUpperCase();
 		if (normalized.length < 3) {
@@ -41,25 +59,32 @@ export class TrysteroRoomConnector {
 		);
 		this.room = room;
 		const action = room.makeAction<ArrayBuffer>("aether");
+		const electAction = room.makeAction<string>("elect");
+		const self = await room.getSelf();
 		let peerId: string | null = null;
+		let electedRole: "host" | "client" = "client";
+		let opened = false;
+		let localCandidate: HostCandidate | null = null;
+		let remoteCandidate: HostCandidate | null = null;
 
-		const link: P2pLink = {
-			role,
-			send: (buf) => {
-				if (peerId) {
-					void action.send(buf, { target: peerId });
-				}
-			},
-			close: () => {
-				void this.leave();
-			},
-		};
-
-		room.onPeerJoin((ctx) => {
-			if (peerId !== null) {
+		const tryFinalizeElection = (): void => {
+			if (opened || !peerId || !localCandidate || !remoteCandidate) {
 				return;
 			}
-			peerId = ctx.peerId;
+			const hostId = electBestHost([localCandidate, remoteCandidate]);
+			electedRole = hostId === self.peerId ? "host" : "client";
+			opened = true;
+			const link: P2pLink = {
+				role: electedRole,
+				send: (buf) => {
+					if (peerId) {
+						void action.send(buf, { target: peerId });
+					}
+				},
+				close: () => {
+					void this.leave();
+				},
+			};
 			handlers.onOpen(link);
 			if (handlers.onRtt) {
 				const reportRtt = handlers.onRtt;
@@ -73,8 +98,36 @@ export class TrysteroRoomConnector {
 						.catch(() => {
 							// ignore transient ping failure
 						});
-				}, 3000);
+				}, 2000);
 			}
+		};
+
+		electAction.onMessage((raw) => {
+			try {
+				remoteCandidate = JSON.parse(raw) as HostCandidate;
+				tryFinalizeElection();
+			} catch {
+				// ignore malformed election packet
+			}
+		});
+
+		room.onPeerJoin((ctx) => {
+			if (peerId !== null) {
+				return;
+			}
+			peerId = ctx.peerId;
+			void room
+				.ping(ctx.peerId)
+				.catch(() => 80)
+				.then((rtt) => {
+					const ms = Math.round(rtt);
+					handlers.onRtt?.(ms);
+					localCandidate = this.readLocalMetrics(self.peerId, ms);
+					void electAction.send(JSON.stringify(localCandidate), {
+						target: ctx.peerId,
+					});
+					tryFinalizeElection();
+				});
 		});
 
 		action.onMessage((data) => {
@@ -87,7 +140,7 @@ export class TrysteroRoomConnector {
 			if (ctx.peerId === peerId) {
 				peerId = null;
 				handlers.onClose(
-					role === "host"
+					electedRole === "host"
 						? "Клиент вышел — его место занял бот"
 						: "Хост вышел — матч завершён",
 				);
