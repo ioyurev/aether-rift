@@ -1,5 +1,6 @@
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
+import { computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
 import { createIcon } from "./icons";
@@ -7,6 +8,7 @@ import { createIcon } from "./icons";
 interface HudCallbacks {
 	readonly onRecall: () => void;
 	readonly onFullscreen: () => void;
+	readonly onToggleMute: () => boolean;
 	readonly onRestart: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
@@ -47,6 +49,10 @@ export class MatchHud {
 		this.netEl = document.createElement("span");
 		this.netEl.className = "net-pill";
 		this.netEl.textContent = "Соло";
+		const muteBtn = this.makeTopBtn("sound", "Звук", () => {
+			const muted = callbacks.onToggleMute();
+			muteBtn.replaceChildren(createIcon(muted ? "mute" : "sound", 16));
+		});
 		const tabBtn = this.makeTopBtn("tab", "Сводка", () =>
 			this.toggleScoreboard(),
 		);
@@ -61,6 +67,7 @@ export class MatchHud {
 			this.kdaEl,
 			this.goldEl,
 			this.netEl,
+			muteBtn,
 			tabBtn,
 			fsBtn,
 		);
@@ -287,8 +294,9 @@ export class MatchHud {
 
 		if (state.phase === "ended") {
 			this.endModal.hidden = false;
-			this.endTitle.textContent =
-				state.winner === player.team ? "Победа" : "Поражение";
+			const mvp = computeMvp(state.champions);
+			const mvpText = mvp ? ` · MVP: ${mvp.specId} (${mvp.medal})` : "";
+			this.endTitle.textContent = `${state.winner === player.team ? "Победа" : "Поражение"}${mvpText}`;
 		}
 	}
 }

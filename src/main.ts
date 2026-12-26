@@ -43,6 +43,7 @@ import type {
 } from "./core/types";
 import { createVisionState, tickVision } from "./core/vision";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
+import { GameAudio } from "./shell/audio";
 import { MatchHud } from "./shell/hud";
 import { DesktopInputController } from "./shell/input-desktop";
 import { MobileInputController } from "./shell/input-mobile";
@@ -498,10 +499,19 @@ function startMatch(
 		onRecallAutoBuy: startRecallAutoBuy,
 	});
 
+	const audio = new GameAudio();
+	audio.unlock();
+	let prevFxCount = 0;
+	let prevKillCount = 0;
+
 	let rafId = 0;
 	const hud = new MatchHud({
 		onRecall: () => mobileInput.triggerRecall(),
 		onFullscreen: toggleFullscreen,
+		onToggleMute: () => {
+			audio.unlock();
+			return audio.toggleMute();
+		},
 		onRestart: () => {
 			cancelAnimationFrame(rafId);
 			window.removeEventListener("resize", onResize);
@@ -516,6 +526,8 @@ function startMatch(
 			}
 		},
 		onEmitPing: (kind, text) => {
+			audio.unlock();
+			audio.playPing();
 			const targetPos =
 				kind === "objective"
 					? { x: 2780, y: 2780 }
@@ -727,6 +739,19 @@ function startMatch(
 					? "P2P Хост"
 					: "P2P Клиент"
 			: "Соло";
+		if (cmd.castSlot || cmd.summonerIndex !== undefined) {
+			audio.unlock();
+			audio.playCast();
+		}
+		if (state.attackFx.length > prevFxCount) {
+			audio.playAttack(player.attackRange <= 140);
+		}
+		prevFxCount = state.attackFx.length;
+		const totalKills = state.champions.reduce((s, c) => s + c.kills, 0);
+		if (totalKills > prevKillCount) {
+			audio.playKill();
+			prevKillCount = totalKills;
+		}
 		const teamSignals = getActiveTeamSignals(signals, player.team);
 		renderer.render(
 			state,

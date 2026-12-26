@@ -19,9 +19,9 @@ import {
 } from "../src/core/simulation";
 import { createVisionState } from "../src/core/vision";
 
-describe("5 role champions and team signal bus", () => {
-	it("defines 5 distinct roles with unique silhouettes", () => {
-		expect(Object.keys(CHAMPIONS).length).toBe(5);
+describe("10 role champions and team signal bus", () => {
+	it("defines 10 champions across 5 distinct roles with unique silhouettes", () => {
+		expect(Object.keys(CHAMPIONS).length).toBe(10);
 		const roles = new Set(Object.values(CHAMPIONS).map((c) => c.role));
 		expect(roles.size).toBe(5);
 		expect(QUICK_PHRASES.length).toBeGreaterThanOrEqual(5);

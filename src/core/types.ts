@@ -80,7 +80,17 @@ export interface ChampionSpec {
 	readonly id: string;
 	readonly name: string;
 	readonly role: Role;
-	readonly silhouette: "hexagon" | "crystal" | "triangle" | "star" | "shield";
+	readonly silhouette:
+		| "hexagon"
+		| "crystal"
+		| "triangle"
+		| "star"
+		| "shield"
+		| "diamond"
+		| "octagon"
+		| "crescent"
+		| "wings"
+		| "flower";
 	readonly colorPrimary: string;
 	readonly colorAccent: string;
 	readonly maxHp: number;

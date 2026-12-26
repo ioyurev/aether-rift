@@ -22,6 +22,8 @@ const ICON_PATHS: Readonly<Record<string, string>> = {
 	pin: "M12 3l3 6 4 1-3 3 1 5-5-3-5 3 1-5-3-3 4-1 3-6z",
 	ping: "M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l6-6",
 	chat: "M4 5h16v11H8l-4 3V5z",
+	sound: "M4 9h4l5-4v14l-5-4H4V9zM16 9a4 4 0 0 1 0 6",
+	mute: "M4 9h4l5-4v14l-5-4H4V9zM17 9l4 6M21 9l-4 6",
 };
 
 export function createIcon(name: string, size = 22): SVGSVGElement {
