@@ -1,0 +1,38 @@
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const ICON_PATHS: Readonly<Record<string, string>> = {
+	attack: "M19 5l-9 9M14 5h5v5M5 19l5-5M7 15l2 2",
+	minion: "M12 4l4 8-4 8-4-8 4-8z",
+	tower: "M7 20h10M8 20V9l4-4 4 4v11M10 13h4",
+	q: "M12 4a8 8 0 1 0 5.6 13.7M12 12l6-6",
+	w: "M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z",
+	e: "M4 12h12M12 6l6 6-6 6",
+	r: "M12 2l2.6 6.4L21 11l-5 4.4 1.5 6.6L12 18.6 6.5 22 8 15.4 3 11l6.4-2.6L12 2z",
+	flash: "M13 2L4 14h7l-1 8 9-12h-7l1-8z",
+	heal: "M12 5v14M5 12h14",
+	smite: "M12 2l3 8-3 12-3-12 3-8zM6 12h12",
+	ignite:
+		"M12 3c2 3 5 5.5 5 9a5 5 0 0 1-10 0c0-2 1-4 2.5-5.5C9.5 9 11 9.5 12 3z",
+	recall: "M12 4a8 8 0 1 0 7.5 5.5M12 8v5l3 2",
+	fullscreen: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+	cancel: "M6 6l12 12M18 6L6 18",
+	tab: "M4 6h16M4 12h16M4 18h10",
+	plus: "M12 5v14M5 12h14",
+};
+
+export function createIcon(name: string, size = 22): SVGSVGElement {
+	const svg = document.createElementNS(SVG_NS, "svg");
+	svg.setAttribute("viewBox", "0 0 24 24");
+	svg.setAttribute("width", String(size));
+	svg.setAttribute("height", String(size));
+	svg.setAttribute("fill", "none");
+	svg.setAttribute("stroke", "currentColor");
+	svg.setAttribute("stroke-width", "2");
+	svg.setAttribute("stroke-linecap", "round");
+	svg.setAttribute("stroke-linejoin", "round");
+	svg.setAttribute("aria-hidden", "true");
+	const path = document.createElementNS(SVG_NS, "path");
+	path.setAttribute("d", ICON_PATHS[name] ?? ICON_PATHS.q ?? "M12 6v12");
+	svg.append(path);
+	return svg;
+}

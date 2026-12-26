@@ -1,5 +1,17 @@
 import "./styles.css";
+import { MAP_WALLS } from "./core/map";
+import { createNavGrid } from "./core/navgrid";
+import {
+	createMatchState,
+	SIM_TICK_DT,
+	stepSimulation,
+} from "./core/simulation";
+import type { PlayerCommand, Team } from "./core/types";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
+import { MatchHud } from "./shell/hud";
+import { DesktopInputController } from "./shell/input-desktop";
+import { MobileInputController } from "./shell/input-mobile";
+import { ArenaRenderer } from "./shell/renderer";
 
 function createElement<K extends keyof HTMLElementTagNameMap>(
 	tag: K,
@@ -33,14 +45,57 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 
 	const actions = createElement("div", "actions");
 
+	let selectedSpec = "thorn";
+	let selectedTeam: Team = "blue";
+
+	const specRow = createElement("div", "picker-row");
+	const btnThorn = createElement("button", "btn btn-primary", "Торн (Топ)");
+	const btnVeyra = createElement("button", "btn", "Вейра (Бот)");
+	btnThorn.type = "button";
+	btnVeyra.type = "button";
+	const syncSpec = (): void => {
+		btnThorn.classList.toggle("btn-primary", selectedSpec === "thorn");
+		btnVeyra.classList.toggle("btn-primary", selectedSpec === "veyra");
+	};
+	btnThorn.addEventListener("click", () => {
+		selectedSpec = "thorn";
+		syncSpec();
+	});
+	btnVeyra.addEventListener("click", () => {
+		selectedSpec = "veyra";
+		syncSpec();
+	});
+	specRow.append(btnThorn, btnVeyra);
+
+	const teamRow = createElement("div", "picker-row");
+	const btnBlue = createElement("button", "btn btn-primary", "Синие");
+	const btnRed = createElement("button", "btn", "Красные (поворот 180°)");
+	btnBlue.type = "button";
+	btnRed.type = "button";
+	const syncTeam = (): void => {
+		btnBlue.classList.toggle("btn-primary", selectedTeam === "blue");
+		btnRed.classList.toggle("btn-primary", selectedTeam === "red");
+	};
+	btnBlue.addEventListener("click", () => {
+		selectedTeam = "blue";
+		syncTeam();
+	});
+	btnRed.addEventListener("click", () => {
+		selectedTeam = "red";
+		syncTeam();
+	});
+	teamRow.append(btnBlue, btnRed);
+
 	const enterBtn = createElement(
 		"button",
 		"btn btn-primary",
 		strings.enterMatchDisabled,
 	);
 	enterBtn.type = "button";
-	enterBtn.disabled = true;
 	enterBtn.title = strings.enterMatchReason;
+	enterBtn.addEventListener("click", () => {
+		startMatch(root, strings, selectedSpec, selectedTeam);
+	});
 
 	const fullscreenBtn = createElement("button", "btn", strings.fullscreenEnter);
 	fullscreenBtn.type = "button";
@@ -104,7 +159,15 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 
 	const reasonLine = createElement("p", "hint-line", strings.enterMatchReason);
 
-	shell.append(header, statusCard, actions, reasonLine, guideSection);
+	shell.append(
+		header,
+		statusCard,
+		specRow,
+		teamRow,
+		actions,
+		reasonLine,
+		guideSection,
+	);
 
 	const rotateOverlay = createElement("aside", "rotate-overlay");
 	rotateOverlay.append(
@@ -118,6 +181,102 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 const appRoot = document.getElementById("app");
 if (!appRoot) {
 	throw new Error("Missing #app mount container");
+}
+
+function startMatch(
+	root: HTMLElement,
+	strings: Readonly<UiStrings>,
+	specId: string,
+	team: Team,
+): void {
+	const enemyTeam: Team = team === "blue" ? "red" : "blue";
+	const enemySpec = specId === "thorn" ? "veyra" : "thorn";
+	const navGrid = createNavGrid(MAP_WALLS);
+	const state = createMatchState([
+		{ id: "player", specId, team, role: specId === "thorn" ? "top" : "bot" },
+		{
+			id: "enemy_1",
+			specId: enemySpec,
+			team: enemyTeam,
+			role: enemySpec === "thorn" ? "top" : "bot",
+		},
+	]);
+	const player = state.champions[0];
+	if (!player) {
+		throw new Error("Player champion missing");
+	}
+
+	const arenaRoot = createElement("div", "arena-root");
+	const canvas = createElement("canvas", "arena-canvas");
+	const renderer = new ArenaRenderer(canvas);
+	const mobileInput = new MobileInputController();
+	const toggleFullscreen = (): void => {
+		if (document.fullscreenElement) {
+			void document.exitFullscreen();
+		} else if (document.fullscreenEnabled) {
+			void document.documentElement.requestFullscreen();
+		}
+	};
+
+	let rafId = 0;
+	const hud = new MatchHud(
+		() => mobileInput.triggerRecall(),
+		toggleFullscreen,
+		() => {
+			cancelAnimationFrame(rafId);
+			window.removeEventListener("resize", onResize);
+			mountShell(root, strings);
+		},
+	);
+	const desktopInput = new DesktopInputController(renderer, () =>
+		hud.toggleScoreboard(),
+	);
+	const rotateOverlay = createElement("aside", "rotate-overlay");
+	rotateOverlay.append(
+		createElement("h2", undefined, strings.rotateTitle),
+		createElement("p", undefined, strings.rotateHint),
+	);
+
+	arenaRoot.append(canvas, hud.root, mobileInput.root, rotateOverlay);
+	root.replaceChildren(arenaRoot);
+
+	const onResize = (): void => renderer.resize();
+	window.addEventListener("resize", onResize);
+
+	let lastTs = performance.now();
+	let acc = 0;
+	const frame = (ts: number): void => {
+		const dt = Math.min(0.1, (ts - lastTs) / 1000);
+		lastTs = ts;
+		acc += dt;
+
+		mobileInput.sync(player);
+		const m = mobileInput.consume(player);
+		const d = desktopInput.consume(player);
+
+		const cmd: PlayerCommand = {
+			championId: player.id,
+			moveDir: m.moveDir,
+			moveTarget: d.moveTarget,
+			attackPressed: m.attackPressed || d.attackPressed,
+			focusPreference: m.focusPreference,
+			castSlot: m.castSlot ?? d.castSlot,
+			castDir: m.castDir ?? d.castDir,
+			castPos: d.castPos,
+			summonerIndex: m.summonerIndex ?? d.summonerIndex,
+			recall: m.recall || d.recall,
+			levelUpSlot: m.levelUpSlot ?? d.levelUpSlot,
+		};
+
+		while (acc >= SIM_TICK_DT) {
+			stepSimulation(state, [cmd], SIM_TICK_DT, navGrid);
+			acc -= SIM_TICK_DT;
+		}
+		renderer.render(state, player, m.aimPreview, dt);
+		hud.update(state, player);
+		rafId = requestAnimationFrame(frame);
+	};
+	rafId = requestAnimationFrame(frame);
 }
 
 mountShell(appRoot, RU_STRINGS);

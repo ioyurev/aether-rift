@@ -1,0 +1,576 @@
+import { getChampionSpec } from "../core/champions";
+import {
+	FOUNTAINS,
+	LANE_WAYPOINTS,
+	MAP_BUSHES,
+	MAP_SIZE,
+	MAP_WALLS,
+	toClientCoords,
+	toWorldCoords,
+} from "../core/map";
+import type { ChampionState, GameState, Team, Vec2 } from "../core/types";
+
+export interface AimPreview {
+	readonly active: boolean;
+	readonly dir: Vec2;
+	readonly range: number;
+	readonly radius: number;
+	readonly cancelled: boolean;
+}
+
+interface FloatingText {
+	worldPos: Vec2;
+	text: string;
+	color: string;
+	life: number;
+	maxLife: number;
+}
+
+export class ArenaRenderer {
+	readonly canvas: HTMLCanvasElement;
+	private readonly ctx: CanvasRenderingContext2D;
+	private readonly staticMap: HTMLCanvasElement;
+	private readonly minimapSize = 116;
+	private readonly minimapPad = 10;
+	private camClient: Vec2 = { x: 240, y: 3760 };
+	private minimapPeek: Vec2 | null = null;
+	private lastHp = new Map<string, number>();
+	private lastGold = new Map<string, number>();
+	private floats: FloatingText[] = [];
+	private width = 1280;
+	private height = 720;
+
+	constructor(canvas: HTMLCanvasElement) {
+		this.canvas = canvas;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) {
+			throw new Error("Canvas 2D context unavailable");
+		}
+		this.ctx = ctx;
+		this.staticMap = document.createElement("canvas");
+		this.staticMap.width = 1024;
+		this.staticMap.height = 1024;
+		this.bakeStaticMap();
+		this.resize();
+	}
+
+	resize(): void {
+		const dpr = Math.min(window.devicePixelRatio || 1, 2);
+		this.width = Math.max(320, window.innerWidth);
+		this.height = Math.max(240, window.innerHeight);
+		this.canvas.width = Math.round(this.width * dpr);
+		this.canvas.height = Math.round(this.height * dpr);
+		this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	}
+
+	private getZoom(): number {
+		return Math.max(
+			0.72,
+			Math.min(1.05, Math.min(this.width / 1080, this.height / 580)),
+		);
+	}
+
+	screenToWorld(clientX: number, clientY: number, viewerTeam: Team): Vec2 {
+		const zoom = this.getZoom();
+		const cx = this.camClient.x + (clientX - this.width * 0.5) / zoom;
+		const cy = this.camClient.y + (clientY - this.height * 0.5) / zoom;
+		return toWorldCoords({ x: cx, y: cy }, viewerTeam);
+	}
+
+	tryMinimapPeek(clientX: number, clientY: number): boolean {
+		const x0 = this.minimapPad;
+		const y0 = this.minimapPad;
+		const s = this.minimapSize;
+		if (clientX < x0 || clientY < y0 || clientX > x0 + s || clientY > y0 + s) {
+			return false;
+		}
+		this.minimapPeek = {
+			x: ((clientX - x0) / s) * MAP_SIZE,
+			y: ((clientY - y0) / s) * MAP_SIZE,
+		};
+		return true;
+	}
+
+	clearMinimapPeek(): void {
+		this.minimapPeek = null;
+	}
+
+	private bakeStaticMap(): void {
+		const mctx = this.staticMap.getContext("2d");
+		if (!mctx) {
+			return;
+		}
+		const scale = this.staticMap.width / MAP_SIZE;
+		mctx.save();
+		mctx.scale(scale, scale);
+		mctx.fillStyle = "#101722";
+		mctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+
+		// Deterministic slate terrain tiles
+		mctx.fillStyle = "#151f2d";
+		for (let i = 0; i < 64; i += 1) {
+			const px = ((i * 571) % 3800) + 100;
+			const py = ((i * 937) % 3800) + 100;
+			mctx.beginPath();
+			mctx.arc(px, py, 90 + (i % 4) * 38, 0, Math.PI * 2);
+			mctx.fill();
+		}
+
+		// River diagonal
+		mctx.strokeStyle = "rgba(38, 128, 160, 0.42)";
+		mctx.lineWidth = 340;
+		mctx.lineCap = "round";
+		mctx.beginPath();
+		mctx.moveTo(420, 420);
+		mctx.lineTo(3580, 3580);
+		mctx.stroke();
+		mctx.strokeStyle = "rgba(70, 186, 214, 0.2)";
+		mctx.lineWidth = 140;
+		mctx.stroke();
+
+		// Stone lanes
+		mctx.lineCap = "round";
+		mctx.lineJoin = "round";
+		for (const lane of ["top", "mid", "bot"] as const) {
+			const pts = LANE_WAYPOINTS.blue[lane];
+			mctx.strokeStyle = "#263142";
+			mctx.lineWidth = 230;
+			mctx.beginPath();
+			pts.forEach((p, idx) => {
+				if (idx === 0) {
+					mctx.moveTo(p.x, p.y);
+				} else {
+					mctx.lineTo(p.x, p.y);
+				}
+			});
+			mctx.stroke();
+			mctx.strokeStyle = "#334257";
+			mctx.lineWidth = 160;
+			mctx.stroke();
+		}
+
+		// Walls with drop shadows
+		for (const w of MAP_WALLS) {
+			mctx.fillStyle = "rgba(4, 8, 14, 0.65)";
+			mctx.fillRect(w.x + 18, w.y + 24, w.w, w.h);
+			mctx.fillStyle = "#1c2635";
+			mctx.fillRect(w.x, w.y, w.w, w.h);
+			mctx.strokeStyle = "#354760";
+			mctx.lineWidth = 10;
+			mctx.strokeRect(w.x + 5, w.y + 5, w.w - 10, w.h - 10);
+		}
+
+		// Bushes
+		for (const b of MAP_BUSHES) {
+			mctx.fillStyle = "rgba(32, 92, 76, 0.72)";
+			mctx.beginPath();
+			mctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+			mctx.fill();
+			mctx.strokeStyle = "rgba(74, 178, 138, 0.45)";
+			mctx.lineWidth = 6;
+			mctx.stroke();
+		}
+
+		// Base fountains
+		for (const team of ["blue", "red"] as const) {
+			const f = FOUNTAINS[team];
+			mctx.fillStyle =
+				team === "blue" ? "rgba(56, 152, 240, 0.2)" : "rgba(232, 86, 86, 0.2)";
+			mctx.beginPath();
+			mctx.arc(f.pos.x, f.pos.y, f.radius, 0, Math.PI * 2);
+			mctx.fill();
+			mctx.strokeStyle = team === "blue" ? "#4ea8de" : "#e06c75";
+			mctx.lineWidth = 10;
+			mctx.stroke();
+		}
+		mctx.restore();
+	}
+
+	private trackFeedback(state: GameState, dt: number): void {
+		for (const c of state.champions) {
+			const prevHp = this.lastHp.get(c.id);
+			if (prevHp !== undefined && prevHp - c.hp >= 12) {
+				this.floats.push({
+					worldPos: {
+						x: c.pos.x + (Math.random() - 0.5) * 18,
+						y: c.pos.y - 36,
+					},
+					text: `-${Math.round(prevHp - c.hp)}`,
+					color: "#ff8c7a",
+					life: 0.7,
+					maxLife: 0.7,
+				});
+			}
+			this.lastHp.set(c.id, c.hp);
+
+			const prevGold = this.lastGold.get(c.id);
+			if (prevGold !== undefined && c.gold - prevGold >= 25) {
+				this.floats.push({
+					worldPos: { x: c.pos.x, y: c.pos.y - 48 },
+					text: `+${Math.round(c.gold - prevGold)}g`,
+					color: "#f2c96b",
+					life: 0.9,
+					maxLife: 0.9,
+				});
+			}
+			this.lastGold.set(c.id, c.gold);
+		}
+		for (const f of this.floats) {
+			f.life -= dt;
+			f.worldPos = { x: f.worldPos.x, y: f.worldPos.y - 28 * dt };
+		}
+		this.floats = this.floats.filter((f) => f.life > 0);
+	}
+
+	render(
+		state: GameState,
+		player: ChampionState,
+		aim: AimPreview,
+		dt: number,
+	): void {
+		const viewerTeam = player.team;
+		this.trackFeedback(state, dt);
+
+		const targetCam = this.minimapPeek
+			? this.minimapPeek
+			: (() => {
+					const base = toClientCoords(player.pos, viewerTeam);
+					if (aim.active && !aim.cancelled) {
+						return { x: base.x + aim.dir.x * 110, y: base.y + aim.dir.y * 110 };
+					}
+					return base;
+				})();
+
+		const smooth = this.minimapPeek ? 0.35 : Math.min(1, dt * 8);
+		this.camClient = {
+			x: this.camClient.x + (targetCam.x - this.camClient.x) * smooth,
+			y: this.camClient.y + (targetCam.y - this.camClient.y) * smooth,
+		};
+
+		const ctx = this.ctx;
+		const zoom = this.getZoom();
+		ctx.fillStyle = "#0b1018";
+		ctx.fillRect(0, 0, this.width, this.height);
+
+		ctx.save();
+		ctx.translate(this.width * 0.5, this.height * 0.5);
+		ctx.scale(zoom, zoom);
+		ctx.translate(-this.camClient.x, -this.camClient.y);
+
+		// Draw baked terrain rotated 180 deg for Red team
+		ctx.save();
+		if (viewerTeam === "red") {
+			ctx.translate(MAP_SIZE, MAP_SIZE);
+			ctx.rotate(Math.PI);
+		}
+		ctx.drawImage(this.staticMap, 0, 0, MAP_SIZE, MAP_SIZE);
+		ctx.restore();
+
+		// Subtle animated river shimmer
+		ctx.strokeStyle = `rgba(110, 232, 245, ${0.12 + 0.06 * Math.sin(state.time * 2.4)})`;
+		ctx.lineWidth = 42;
+		ctx.setLineDash([48, 86]);
+		ctx.lineDashOffset = -state.time * 40;
+		ctx.beginPath();
+		ctx.moveTo(420, 420);
+		ctx.lineTo(3580, 3580);
+		ctx.stroke();
+		ctx.setLineDash([]);
+
+		// Aim indicator
+		if (aim.active) {
+			const pc = toClientCoords(player.pos, viewerTeam);
+			ctx.save();
+			ctx.strokeStyle = aim.cancelled
+				? "rgba(235, 92, 92, 0.7)"
+				: "rgba(102, 217, 239, 0.85)";
+			ctx.fillStyle = aim.cancelled
+				? "rgba(235, 92, 92, 0.14)"
+				: "rgba(102, 217, 239, 0.12)";
+			ctx.lineWidth = 3;
+			ctx.beginPath();
+			ctx.arc(pc.x, pc.y, Math.max(90, aim.range), 0, Math.PI * 2);
+			ctx.stroke();
+			const ex = pc.x + aim.dir.x * Math.max(90, aim.range);
+			const ey = pc.y + aim.dir.y * Math.max(90, aim.range);
+			ctx.beginPath();
+			ctx.moveTo(pc.x, pc.y);
+			ctx.lineTo(ex, ey);
+			ctx.lineWidth = Math.max(12, aim.radius * 0.45);
+			ctx.stroke();
+			ctx.restore();
+		}
+
+		// Towers & plating
+		for (const t of state.towers) {
+			if (t.destroyed) {
+				continue;
+			}
+			const p = toClientCoords(t.pos, viewerTeam);
+			ctx.fillStyle = t.team === viewerTeam ? "#2d6ea8" : "#a83c45";
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, t.radius, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.strokeStyle = t.team === viewerTeam ? "#7cc7ff" : "#ff8e96";
+			ctx.lineWidth = 4;
+			ctx.stroke();
+
+			if (t.platesRemaining > 0 && state.time < 360) {
+				ctx.strokeStyle = "#f2c96b";
+				ctx.lineWidth = 5;
+				for (let i = 0; i < t.platesRemaining; i += 1) {
+					const a0 = -Math.PI * 0.5 + i * ((Math.PI * 2) / 3) + 0.12;
+					ctx.beginPath();
+					ctx.arc(p.x, p.y, t.radius + 9, a0, a0 + 1.82);
+					ctx.stroke();
+				}
+			}
+			if (t.shield > 0) {
+				ctx.strokeStyle = "#8ee3ff";
+				ctx.lineWidth = 6;
+				ctx.beginPath();
+				ctx.arc(p.x, p.y, t.radius + 14, 0, Math.PI * 2);
+				ctx.stroke();
+			}
+			if (t.targetId) {
+				const target =
+					state.champions.find(
+						(c) => c.id === t.targetId && c.deadTimer <= 0,
+					) ?? state.minions.find((m) => m.id === t.targetId);
+				if (target) {
+					const tp = toClientCoords(target.pos, viewerTeam);
+					ctx.strokeStyle = "rgba(255, 110, 110, 0.72)";
+					ctx.lineWidth = 3;
+					ctx.beginPath();
+					ctx.moveTo(p.x, p.y);
+					ctx.lineTo(tp.x, tp.y);
+					ctx.stroke();
+				}
+			}
+			this.drawBar(
+				p.x,
+				p.y - t.radius - 16,
+				74,
+				8,
+				t.hp / t.maxHp,
+				t.team === viewerTeam ? "#54b8ff" : "#f06870",
+				"#090e14",
+			);
+		}
+
+		// Minions with Wild Rift last-hit highlight
+		for (const m of state.minions) {
+			const p = toClientCoords(m.pos, viewerTeam);
+			const isEnemy = m.team !== viewerTeam;
+			const executable = isEnemy && m.hp <= player.ad;
+			ctx.fillStyle = isEnemy ? "#cf5b63" : "#4b9be0";
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, m.radius, 0, Math.PI * 2);
+			ctx.fill();
+			if (executable) {
+				ctx.strokeStyle = "#ffe082";
+				ctx.lineWidth = 3;
+				ctx.stroke();
+			}
+			this.drawBar(
+				p.x,
+				p.y - m.radius - 10,
+				34,
+				5,
+				m.hp / m.maxHp,
+				executable ? "#ffe082" : isEnemy ? "#f06870" : "#54b8ff",
+				"#090e14",
+			);
+		}
+
+		// Zones & projectiles
+		for (const z of state.zones) {
+			const p = toClientCoords(z.pos, viewerTeam);
+			ctx.fillStyle = "rgba(242, 180, 90, 0.2)";
+			ctx.strokeStyle = "rgba(242, 180, 90, 0.85)";
+			ctx.lineWidth = 3;
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, z.radius, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.stroke();
+		}
+		for (const pr of state.projectiles) {
+			const p = toClientCoords(pr.pos, viewerTeam);
+			ctx.fillStyle = pr.team === viewerTeam ? "#7be0ff" : "#ff8a92";
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, Math.max(8, pr.width * 0.42), 0, Math.PI * 2);
+			ctx.fill();
+		}
+
+		// Champions
+		for (const c of state.champions) {
+			if (c.deadTimer > 0) {
+				continue;
+			}
+			const spec = getChampionSpec(c.specId);
+			const p = toClientCoords(c.pos, viewerTeam);
+			const isPlayer = c.id === player.id;
+			const bob = Math.sin(state.time * 9) * (c.path.length > 0 ? 2 : 0.6);
+
+			ctx.save();
+			ctx.translate(p.x, p.y + bob);
+			ctx.fillStyle = "rgba(0,0,0,0.45)";
+			ctx.beginPath();
+			ctx.ellipse(0, 14, c.radius * 0.95, c.radius * 0.55, 0, 0, Math.PI * 2);
+			ctx.fill();
+
+			ctx.fillStyle = spec.colorPrimary;
+			ctx.strokeStyle = isPlayer
+				? "#fff3b0"
+				: c.team === viewerTeam
+					? "#54b8ff"
+					: "#f06870";
+			ctx.lineWidth = isPlayer ? 4 : 3;
+			ctx.beginPath();
+			const sides = spec.silhouette === "hexagon" ? 6 : 4;
+			for (let i = 0; i < sides; i += 1) {
+				const a = (i * Math.PI * 2) / sides - Math.PI / 2;
+				const rx = Math.cos(a) * c.radius;
+				const ry = Math.sin(a) * c.radius;
+				if (i === 0) {
+					ctx.moveTo(rx, ry);
+				} else {
+					ctx.lineTo(rx, ry);
+				}
+			}
+			ctx.closePath();
+			ctx.fill();
+			ctx.stroke();
+
+			const f =
+				viewerTeam === "red" ? { x: -c.facing.x, y: -c.facing.y } : c.facing;
+			ctx.strokeStyle = spec.colorAccent;
+			ctx.lineWidth = 4;
+			ctx.beginPath();
+			ctx.moveTo(0, 0);
+			ctx.lineTo(f.x * (c.radius + 12), f.y * (c.radius + 12));
+			ctx.stroke();
+
+			if (c.recallRemaining > 0) {
+				ctx.strokeStyle = "#79d8ff";
+				ctx.lineWidth = 3;
+				ctx.beginPath();
+				ctx.arc(
+					0,
+					0,
+					c.radius + 12,
+					-Math.PI / 2,
+					-Math.PI / 2 + (1 - c.recallRemaining / 6) * Math.PI * 2,
+				);
+				ctx.stroke();
+			}
+			ctx.restore();
+
+			this.drawBar(
+				p.x,
+				p.y - 44,
+				60,
+				7,
+				c.hp / c.maxHp,
+				c.team === viewerTeam ? "#4fd18b" : "#f06870",
+				"#090e14",
+			);
+			this.drawBar(
+				p.x,
+				p.y - 36,
+				60,
+				4,
+				c.mana / c.maxMana,
+				"#4ea8de",
+				"#090e14",
+			);
+		}
+
+		// Floating combat numbers
+		ctx.font = "bold 16px sans-serif";
+		ctx.textAlign = "center";
+		for (const f of this.floats) {
+			const p = toClientCoords(f.worldPos, viewerTeam);
+			ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
+			ctx.fillStyle = f.color;
+			ctx.fillText(f.text, p.x, p.y);
+		}
+		ctx.globalAlpha = 1;
+		ctx.restore();
+
+		this.drawMinimap(state, player, viewerTeam);
+	}
+
+	private drawBar(
+		x: number,
+		y: number,
+		w: number,
+		h: number,
+		ratio: number,
+		fg: string,
+		bg: string,
+	): void {
+		const ctx = this.ctx;
+		ctx.fillStyle = bg;
+		ctx.fillRect(x - w * 0.5, y, w, h);
+		ctx.fillStyle = fg;
+		ctx.fillRect(x - w * 0.5, y, w * Math.max(0, Math.min(1, ratio)), h);
+	}
+
+	private drawMinimap(
+		state: GameState,
+		player: ChampionState,
+		viewerTeam: Team,
+	): void {
+		const ctx = this.ctx;
+		const s = this.minimapSize;
+		const x0 = this.minimapPad;
+		const y0 = this.minimapPad;
+		const k = s / MAP_SIZE;
+
+		ctx.save();
+		ctx.fillStyle = "rgba(13, 19, 28, 0.9)";
+		ctx.fillRect(x0, y0, s, s);
+		ctx.strokeStyle = "#3a4c64";
+		ctx.lineWidth = 1.5;
+		ctx.strokeRect(x0, y0, s, s);
+
+		ctx.strokeStyle = "rgba(70, 186, 214, 0.35)";
+		ctx.lineWidth = 6;
+		ctx.beginPath();
+		ctx.moveTo(x0 + 12, y0 + 12);
+		ctx.lineTo(x0 + s - 12, y0 + s - 12);
+		ctx.stroke();
+
+		for (const t of state.towers) {
+			if (t.destroyed) {
+				continue;
+			}
+			const p = toClientCoords(t.pos, viewerTeam);
+			ctx.fillStyle = t.team === viewerTeam ? "#54b8ff" : "#f06870";
+			ctx.fillRect(x0 + p.x * k - 2.5, y0 + p.y * k - 2.5, 5, 5);
+		}
+		for (const c of state.champions) {
+			if (c.deadTimer > 0) {
+				continue;
+			}
+			const p = toClientCoords(c.pos, viewerTeam);
+			ctx.fillStyle =
+				c.id === player.id
+					? "#fff3b0"
+					: c.team === viewerTeam
+						? "#4fd18b"
+						: "#ff6b6b";
+			ctx.beginPath();
+			ctx.arc(
+				x0 + p.x * k,
+				y0 + p.y * k,
+				c.id === player.id ? 4 : 3,
+				0,
+				Math.PI * 2,
+			);
+			ctx.fill();
+		}
+		ctx.restore();
+	}
+}
