@@ -38,9 +38,9 @@ import type {
 	Team,
 } from "./core/types";
 import { createVisionState, tickVision } from "./core/vision";
+import { CHAMPION_LORE, MONSTER_LORE, WORLD_MYTH } from "./i18n/lore";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { GameAudio } from "./shell/audio";
-import { createAudioSettingsPanel } from "./shell/audio-ui";
 import { ChampionOverlay, createChampionEmblem } from "./shell/champion-ui";
 import { MatchHud } from "./shell/hud";
 import { createIcon } from "./shell/icons";
@@ -49,6 +49,7 @@ import { MobileInputController } from "./shell/input-mobile";
 import { P2pLobbyPanel } from "./shell/lobby-ui";
 import type { P2pLink } from "./shell/p2p-manual";
 import { ArenaRenderer } from "./shell/renderer";
+import { createSettingsPanel, loadGameplaySettings } from "./shell/settings-ui";
 import { ShopOverlay } from "./shell/shop-ui";
 
 function createElement<K extends keyof HTMLElementTagNameMap>(
@@ -145,14 +146,22 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		helpList.append(li);
 	}
 	helpBox.append(
+		createElement("h2", undefined, "Лор: Эфирный Разлом"),
+		...WORLD_MYTH.map((p) => createElement("p", "lore-line", p)),
+		createElement("h2", undefined, "Стражи глубин и реки"),
+		...Object.values(MONSTER_LORE).map((line) =>
+			createElement("p", "hint-line", line),
+		),
 		helpList,
 		createElement("h2", undefined, strings.p2pHeading),
 		createElement("p", undefined, strings.p2pSummary),
 	);
-	const helpModal = wrapModal("Справка", helpBox);
+	const helpModal = wrapModal("Справка и лор", helpBox);
 	const audioModal = wrapModal(
-		"Настройки звука",
-		createAudioSettingsPanel(appAudio),
+		"Настройки",
+		createSettingsPanel(appAudio, gameplaySettings, () => {
+			// live state updated in place
+		}),
 	);
 
 	let remoteInput: ClientInputPacket | null = null;
@@ -254,7 +263,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		return b;
 	};
 	topIcons.append(
-		makeHubIcon("sound", "Настройки звука", () => {
+		makeHubIcon("settings", "Настройки", () => {
 			audioModal.hidden = false;
 		}),
 		makeHubIcon("tab", "Справка", () => {
@@ -323,6 +332,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 }
 
 const appAudio = new GameAudio();
+const gameplaySettings = loadGameplaySettings();
 
 const appRoot = document.getElementById("app");
 if (!appRoot) {
@@ -525,6 +535,38 @@ function startMatch(
 	appAudio.unlock();
 	appAudio.setMusicMood("lane");
 	appAudio.playJingle("match_start");
+	const playerLore = CHAMPION_LORE[specId];
+	if (playerLore) {
+		emitSignal(
+			signals,
+			team,
+			`lore_${specId}`,
+			getChampionSpec(specId).name,
+			"on_my_way",
+			player.pos,
+			playerLore.greeting,
+			0,
+			true,
+		);
+	}
+	const matchSettingsModal = createElement("section", "hub-modal");
+	matchSettingsModal.hidden = true;
+	const msCard = createElement("div", "hub-modal-card");
+	const msHead = createElement("div", "shop-header");
+	msHead.append(createElement("strong", undefined, "Настройки"));
+	const msClose = createElement("button", "btn btn-sm", "Закрыть");
+	msClose.type = "button";
+	msClose.addEventListener("click", () => {
+		matchSettingsModal.hidden = true;
+	});
+	msHead.append(msClose);
+	msCard.append(
+		msHead,
+		createSettingsPanel(appAudio, gameplaySettings, () => {
+			// live state updated in place
+		}),
+	);
+	matchSettingsModal.append(msCard);
 	let prevFxCount = 0;
 	let prevEventCount = 0;
 	let prevAliveEpics = world.monsters.filter(
@@ -547,7 +589,9 @@ function startMatch(
 			appAudio.unlock();
 			return appAudio.toggleMute();
 		},
-		audioPanel: createAudioSettingsPanel(appAudio),
+		onOpenSettings: () => {
+			matchSettingsModal.hidden = false;
+		},
 		onRestart: () => {
 			cancelAnimationFrame(rafId);
 			window.removeEventListener("resize", onResize);
@@ -557,7 +601,7 @@ function startMatch(
 		onQuickBuy: (item) => {
 			if (isOnFountain()) {
 				buyItem(item);
-			} else {
+			} else if (gameplaySettings.autoBuyRecall) {
 				startRecallAutoBuy(item);
 			}
 		},
@@ -599,6 +643,7 @@ function startMatch(
 		hud.root,
 		mobileInput.root,
 		shop.root,
+		matchSettingsModal,
 		rotateOverlay,
 	);
 	root.replaceChildren(arenaRoot);
@@ -807,6 +852,19 @@ function startMatch(
 			if (ev.kind === "first_blood") {
 				appAudio.playJingle("first_blood");
 				lastCombatTime = state.time;
+				if (ev.actorId === player.id && playerLore) {
+					emitSignal(
+						signals,
+						team,
+						`lore_kill_${specId}`,
+						getChampionSpec(specId).name,
+						"engage",
+						player.pos,
+						playerLore.killLine,
+						state.time,
+						true,
+					);
+				}
 			} else if (ev.kind === "kill") {
 				multiKillCount =
 					state.time - lastKillTime <= 10 ? multiKillCount + 1 : 1;
@@ -862,6 +920,7 @@ function startMatch(
 			m.aimPreview,
 			Boolean(cmd.attackPressed),
 			dt,
+			gameplaySettings,
 		);
 		hud.update(
 			state,

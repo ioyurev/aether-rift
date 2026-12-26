@@ -5,6 +5,7 @@ import {
 	type KeystoneId,
 } from "../core/runes";
 import type { ChampionSpec, SummonerSpellId } from "../core/types";
+import { CHAMPION_LORE, RUNE_LORE } from "../i18n/lore";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -195,12 +196,16 @@ export class ChampionOverlay {
 		const dHead = document.createElement("div");
 		dHead.className = "dossier-head";
 		const dTitle = document.createElement("div");
+		const lore = CHAMPION_LORE[active.id];
 		const h3 = document.createElement("h3");
-		h3.textContent = active.name;
+		h3.textContent = lore ? `${active.name} — ${lore.epithet}` : active.name;
+		const bio = document.createElement("p");
+		bio.className = "lore-line";
+		bio.textContent = lore?.bio ?? "";
 		const sub = document.createElement("p");
 		sub.className = "hint-line";
 		sub.textContent = `${active.isMelee ? "Ближний бой" : "Дальний бой"} · HP ${active.maxHp} · Мана ${active.maxMana} · AD ${active.ad} · AP ${active.ap} · Броня ${active.armor} · МР ${active.mr} · Скор. ${active.moveSpeed} · Дальн. ${active.attackRange}`;
-		dTitle.append(h3, sub);
+		dTitle.append(h3, bio, sub);
 		dHead.append(createChampionEmblem(active, 52), dTitle);
 
 		const bars = document.createElement("div");
@@ -262,7 +267,7 @@ export class ChampionOverlay {
 					? "btn btn-sm btn-primary"
 					: "btn btn-sm";
 			b.textContent = ks.name;
-			b.title = ks.triggerEffect;
+			b.title = `${ks.triggerEffect} ${RUNE_LORE[ks.id] ?? ""}`.trim();
 			b.addEventListener("click", () => {
 				this.selectedKeystone = ks.id;
 				this.renderAll();

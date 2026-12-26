@@ -25,12 +25,12 @@ export function computeMvp(
 			c.gold * 0.0005;
 		const medal =
 			c.role === "support" && c.assists >= c.kills
-				? "Мастер поддержки"
+				? "Щит Эфира"
 				: c.deaths === 0 && c.kills >= 2
-					? "Безупречная игра"
+					? "Неуязвимая Тень"
 					: c.cs >= 25
-						? "Мастер фарма"
-						: "Лидер матча";
+						? "Хранитель Потока"
+						: "Гроза Разлома";
 		if (!best || score > best.score) {
 			best = { championId: c.id, specId: c.specId, score, medal };
 		}

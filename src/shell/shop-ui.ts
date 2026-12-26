@@ -1,6 +1,7 @@
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, getItemSpec, ITEMS, type ItemSpec } from "../core/items";
 import type { ChampionState } from "../core/types";
+import { ITEM_LORE } from "../i18n/lore";
 import { createIcon } from "./icons";
 
 interface ShopCallbacks {
@@ -173,7 +174,10 @@ export class ShopOverlay {
 			nm.textContent = item.name;
 			const meta = document.createElement("span");
 			meta.textContent = `${item.cost}g · ${item.passiveText}`;
-			cell.append(nm, meta);
+			const flavor = document.createElement("span");
+			flavor.className = "lore-line";
+			flavor.textContent = ITEM_LORE[item.id] ?? "";
+			cell.append(nm, meta, flavor);
 			cell.addEventListener("click", () => this.callbacks.onBuy(item));
 			return cell;
 		});

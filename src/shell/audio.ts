@@ -20,13 +20,13 @@ export interface AudioSettings {
 	volume: number;
 }
 
-const STORAGE_KEY = "aether_rift_audio_v1";
+const STORAGE_KEY = "aether_rift_audio_v2";
 
 const DEFAULT_SETTINGS: AudioSettings = {
 	muted: false,
 	musicEnabled: true,
 	sfxEnabled: true,
-	announcerEnabled: false,
+	announcerEnabled: true,
 	volume: 0.7,
 };
 

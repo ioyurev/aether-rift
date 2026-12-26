@@ -4,7 +4,7 @@ import { GameAudio } from "../src/shell/audio";
 describe("GameAudio settings and headless safety", () => {
 	it("clamps volume, toggles mute/announcer safely without AudioContext", () => {
 		const audio = new GameAudio();
-		expect(audio.getSettings().announcerEnabled).toBe(false);
+		expect(audio.getSettings().announcerEnabled).toBe(true);
 		expect(audio.getSettings().musicEnabled).toBe(true);
 		expect(audio.toggleMute()).toBe(true);
 		expect(

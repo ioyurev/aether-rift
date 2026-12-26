@@ -598,6 +598,37 @@ body {
 	border-left-color: #ffe082;
 }
 
+.chat-lore {
+	border-left-color: #9b87f5;
+	color: #dfd8ff;
+	font-style: italic;
+}
+
+.lore-line {
+	margin: 2px 0;
+	font-size: 11px;
+	font-style: italic;
+	color: #b7c6db;
+}
+
+.settings-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	gap: 10px;
+}
+
+.settings-group {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px;
+	border-radius: 8px;
+	border: 1px solid #324052;
+	background: rgba(16, 23, 34, 0.9);
+	font-size: 12px;
+	color: #d6e0ee;
+}
+
 .shop-bar {
 	position: absolute;
 	left: 10px;

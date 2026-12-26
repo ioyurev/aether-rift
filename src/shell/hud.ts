@@ -3,18 +3,19 @@ import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
 import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
+import { FACTIONS_LORE } from "../i18n/lore";
 import { createIcon } from "./icons";
 
 interface HudCallbacks {
 	readonly onRecall: () => void;
 	readonly onFullscreen: () => void;
 	readonly onToggleMute: () => boolean;
+	readonly onOpenSettings: () => void;
 	readonly onRestart: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
 	readonly onEmitPing: (kind: SignalKind, text: string) => void;
 	readonly onSurrender: () => void;
-	readonly audioPanel: HTMLElement;
 }
 
 export class MatchHud {
@@ -33,7 +34,6 @@ export class MatchHud {
 	private readonly levelEl: HTMLSpanElement;
 	private readonly scoreboard: HTMLElement;
 	private readonly surrenderBtn: HTMLButtonElement;
-	private readonly audioPanel: HTMLElement;
 	private readonly endModal: HTMLElement;
 	private readonly endTitle: HTMLHeadingElement;
 	private currentQuickItem: ItemSpec | null = null;
@@ -57,6 +57,11 @@ export class MatchHud {
 			const muted = callbacks.onToggleMute();
 			muteBtn.replaceChildren(createIcon(muted ? "mute" : "sound", 16));
 		});
+		const settingsBtn = this.makeTopBtn(
+			"settings",
+			"Настройки",
+			callbacks.onOpenSettings,
+		);
 		const tabBtn = this.makeTopBtn("tab", "Сводка", () =>
 			this.toggleScoreboard(),
 		);
@@ -72,6 +77,7 @@ export class MatchHud {
 			this.goldEl,
 			this.netEl,
 			muteBtn,
+			settingsBtn,
 			tabBtn,
 			fsBtn,
 		);
@@ -180,7 +186,6 @@ export class MatchHud {
 		this.surrenderBtn.textContent = "Сдаться (с 5:00)";
 		this.surrenderBtn.disabled = true;
 		this.surrenderBtn.addEventListener("click", () => callbacks.onSurrender());
-		this.audioPanel = callbacks.audioPanel;
 
 		this.endModal = document.createElement("section");
 		this.endModal.className = "end-overlay";
@@ -260,9 +265,11 @@ export class MatchHud {
 		this.invRow.replaceChildren(...invNodes);
 		const chatNodes = chat.slice(-4).map((msg) => {
 			const line = document.createElement("div");
-			line.className = msg.isBot
-				? "chat-line chat-bot"
-				: "chat-line chat-player";
+			line.className = msg.actorId.startsWith("lore_")
+				? "chat-line chat-lore"
+				: msg.isBot
+					? "chat-line chat-bot"
+					: "chat-line chat-player";
 			line.textContent = `${msg.actorName}: ${msg.text}`;
 			return line;
 		});
@@ -311,15 +318,10 @@ export class MatchHud {
 				row.className = isAlly ? "sb-row sb-ally" : "sb-row sb-enemy";
 				const pingVal = peerPings[c.id];
 				const pingText = pingVal !== undefined ? `${pingVal} мс` : "Бот";
-				row.textContent = `${isAlly ? "Союзники" : "Враги"} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g · ${pingText}`;
+				row.textContent = `${isAlly ? FACTIONS_LORE.ally : FACTIONS_LORE.enemy} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g · ${pingText}`;
 				return row;
 			});
-			this.scoreboard.replaceChildren(
-				timeline,
-				...rows,
-				this.surrenderBtn,
-				this.audioPanel,
-			);
+			this.scoreboard.replaceChildren(timeline, ...rows, this.surrenderBtn);
 		}
 
 		if (state.phase === "ended") {

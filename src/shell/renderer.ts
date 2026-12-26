@@ -16,6 +16,7 @@ import {
 	isChampionVisibleToTeam,
 	type VisionState,
 } from "../core/vision";
+import type { GameplaySettings } from "./settings-ui";
 
 export interface AimPreview {
 	readonly active: boolean;
@@ -323,10 +324,15 @@ export class ArenaRenderer {
 		aim: AimPreview,
 		showAttackRange: boolean,
 		dt: number,
+		settings: GameplaySettings,
 	): void {
 		const viewerTeam = player.team;
 		this.animTime += dt;
-		this.trackFeedback(state, vision, viewerTeam, dt);
+		if (settings.showDamageNumbers) {
+			this.trackFeedback(state, vision, viewerTeam, dt);
+		} else {
+			this.floats = [];
+		}
 		const visible = filterVisibleForTeam(state, vision, viewerTeam, MAP_BUSHES);
 		const visibleChampIds = new Set(visible.champions.map((c) => c.id));
 		this.buildFogMask(state, vision, viewerTeam);
@@ -336,7 +342,7 @@ export class ArenaRenderer {
 			? this.minimapPeek
 			: (() => {
 					const base = toClientCoords(playerSmoothWorld, viewerTeam);
-					if (aim.active && !aim.cancelled) {
+					if (settings.aimCameraShift && aim.active && !aim.cancelled) {
 						return { x: base.x + aim.dir.x * 110, y: base.y + aim.dir.y * 110 };
 					}
 					return base;
@@ -384,15 +390,17 @@ export class ArenaRenderer {
 		}
 
 		// Subtle animated river shimmer
-		ctx.strokeStyle = `rgba(110, 232, 245, ${0.12 + 0.06 * Math.sin(this.animTime * 2.4)})`;
-		ctx.lineWidth = 42;
-		ctx.setLineDash([48, 86]);
-		ctx.lineDashOffset = -this.animTime * 40;
-		ctx.beginPath();
-		ctx.moveTo(420, 420);
-		ctx.lineTo(3580, 3580);
-		ctx.stroke();
-		ctx.setLineDash([]);
+		if (!settings.simpleEffects) {
+			ctx.strokeStyle = `rgba(110, 232, 245, ${0.12 + 0.06 * Math.sin(this.animTime * 2.4)})`;
+			ctx.lineWidth = 42;
+			ctx.setLineDash([48, 86]);
+			ctx.lineDashOffset = -this.animTime * 40;
+			ctx.beginPath();
+			ctx.moveTo(420, 420);
+			ctx.lineTo(3580, 3580);
+			ctx.stroke();
+			ctx.setLineDash([]);
+		}
 
 		// Player attack range cue while attacking
 		if (showAttackRange && player.deadTimer <= 0) {

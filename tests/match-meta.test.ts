@@ -20,7 +20,7 @@ describe("MVP calculation and surrender timing", () => {
 
 		const mvp = computeMvp(state.champions);
 		expect(mvp?.championId).toBe("sup");
-		expect(mvp?.medal).toBe("Мастер поддержки");
+		expect(mvp?.medal).toBe("Щит Эфира");
 		expect(canSurrender(299)).toBe(false);
 		expect(canSurrender(300)).toBe(true);
 	});
