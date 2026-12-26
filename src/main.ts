@@ -12,6 +12,13 @@ import {
 import { dist, FOUNTAINS, MAP_WALLS } from "./core/map";
 import { createNavGrid } from "./core/navgrid";
 import {
+	type ClientInputPacket,
+	decodeClientInput,
+	decodeSnapshot,
+	encodeClientInput,
+	encodeSnapshotForTeam,
+} from "./core/net-protocol";
+import {
 	createSignalBus,
 	emitSignal,
 	getActiveTeamSignals,
@@ -39,6 +46,8 @@ import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { MatchHud } from "./shell/hud";
 import { DesktopInputController } from "./shell/input-desktop";
 import { MobileInputController } from "./shell/input-mobile";
+import { P2pLobbyPanel } from "./shell/lobby-ui";
+import type { P2pLink } from "./shell/p2p-manual";
 import { ArenaRenderer } from "./shell/renderer";
 import { ShopOverlay } from "./shell/shop-ui";
 
@@ -231,6 +240,54 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 
 	const reasonLine = createElement("p", "hint-line", strings.enterMatchReason);
 
+	let remoteInput: ClientInputPacket | null = null;
+	let netCloseReason: string | null = null;
+	let activeLink: P2pLink | null = null;
+	let onClientSnapshot: ((buf: ArrayBuffer) => void) | null = null;
+
+	const lobby = new P2pLobbyPanel({
+		onConnected: (link) => {
+			activeLink = link;
+			netCloseReason = null;
+			const assignedTeam: Team = link.role === "host" ? "blue" : "red";
+			startMatch(
+				root,
+				strings,
+				selectedSpec,
+				assignedTeam,
+				selectedKeystone,
+				selectedSpell2,
+				{
+					link,
+					getRemoteInput: () => {
+						const pkt = remoteInput;
+						remoteInput = null;
+						return pkt;
+					},
+					setSnapshotListener: (cb) => {
+						onClientSnapshot = cb;
+					},
+					getCloseReason: () => netCloseReason,
+				},
+			);
+		},
+		onMessage: (buf) => {
+			if (activeLink?.role === "host") {
+				try {
+					remoteInput = decodeClientInput(buf);
+				} catch {
+					// ignore malformed peer frame
+				}
+			} else if (onClientSnapshot) {
+				onClientSnapshot(buf);
+			}
+		},
+		onClosed: (reason) => {
+			netCloseReason = reason;
+			remoteInput = null;
+		},
+	});
+
 	shell.append(
 		header,
 		statusCard,
@@ -238,6 +295,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		runeRow,
 		spellRow,
 		actions,
+		lobby.root,
 		reasonLine,
 		guideSection,
 	);
@@ -296,6 +354,15 @@ function buildEnemyList(enemies: readonly ChampionState[]): EnemySummary[] {
 	});
 }
 
+interface P2pRuntime {
+	readonly link: P2pLink;
+	readonly getRemoteInput: () => ClientInputPacket | null;
+	readonly setSnapshotListener: (
+		cb: ((buf: ArrayBuffer) => void) | null,
+	) => void;
+	readonly getCloseReason: () => string | null;
+}
+
 function startMatch(
 	root: HTMLElement,
 	strings: Readonly<UiStrings>,
@@ -303,6 +370,7 @@ function startMatch(
 	team: Team,
 	_keystone: KeystoneId,
 	spell2: SummonerSpellId,
+	p2p?: P2pRuntime,
 ): void {
 	const enemyTeam: Team = team === "blue" ? "red" : "blue";
 	const enemySpec = specId === "thorn" ? "veyra" : "thorn";
@@ -486,6 +554,36 @@ function startMatch(
 	const onResize = (): void => renderer.resize();
 	window.addEventListener("resize", onResize);
 
+	const remotePeerChampId = p2p?.link.role === "host" ? "enemy_0" : null;
+	let netSeq = 0;
+	let netSendAcc = 0;
+	if (p2p?.link.role === "client") {
+		p2p.setSnapshotListener((buf) => {
+			try {
+				const snap = decodeSnapshot(buf);
+				state.time = snap.time;
+				state.phase = snap.phase;
+				state.winner = snap.winner;
+				for (const sc of snap.champions) {
+					const target = state.champions.find((c) => c.id === sc.id);
+					if (target) {
+						target.pos = sc.pos;
+						target.hp = sc.hp;
+						target.maxHp = sc.maxHp;
+						target.mana = sc.mana;
+						target.maxMana = sc.maxMana;
+						target.level = sc.level;
+						target.gold = sc.gold;
+						target.kills = sc.kills;
+						target.deaths = sc.deaths;
+					}
+				}
+			} catch {
+				// ignore malformed snapshot
+			}
+		});
+	}
+
 	let lastTs = performance.now();
 	let acc = 0;
 	const frame = (ts: number): void => {
@@ -511,16 +609,55 @@ function startMatch(
 			levelUpSlot: m.levelUpSlot ?? d.levelUpSlot,
 		};
 
+		if (p2p?.link.role === "client") {
+			netSendAcc += dt;
+			if (netSendAcc >= 0.05) {
+				netSendAcc = 0;
+				netSeq = (netSeq + 1) & 0xffff;
+				p2p.link.send(
+					encodeClientInput({
+						seq: netSeq,
+						moveDir: cmd.moveDir,
+						attackPressed: Boolean(cmd.attackPressed),
+						focusPreference: cmd.focusPreference ?? "auto",
+						castSlot: cmd.castSlot,
+						castDir: cmd.castDir,
+						summonerIndex: cmd.summonerIndex,
+						recall: Boolean(cmd.recall),
+						levelUpSlot: cmd.levelUpSlot,
+					}),
+				);
+			}
+		}
+
 		while (acc >= SIM_TICK_DT) {
+			if (p2p?.link.role === "client") {
+				if (p2p.getCloseReason()) {
+					state.phase = "ended";
+				}
+				acc -= SIM_TICK_DT;
+				continue;
+			}
+			const peerDisconnected = Boolean(p2p?.getCloseReason());
+			const activeBotIds = new Set(botIds);
+			const peerInput =
+				remotePeerChampId && !peerDisconnected ? p2p?.getRemoteInput() : null;
+			if (remotePeerChampId && !peerDisconnected && peerInput) {
+				activeBotIds.delete(remotePeerChampId);
+			}
 			const botCmds = computeBotCommands(
 				state,
 				world,
 				vision,
 				signals,
 				botMemory,
-				botIds,
+				activeBotIds,
 			);
-			stepSimulation(state, [cmd, ...botCmds], SIM_TICK_DT, navGrid);
+			const allCmds: PlayerCommand[] = [cmd, ...botCmds];
+			if (remotePeerChampId && peerInput) {
+				allCmds.push({ championId: remotePeerChampId, ...peerInput });
+			}
+			stepSimulation(state, allCmds, SIM_TICK_DT, navGrid);
 			if (
 				cmd.attackPressed &&
 				player.deadTimer <= 0 &&
@@ -576,6 +713,20 @@ function startMatch(
 			recentMagicDamageTaken: 160,
 			enemies: buildEnemyList(enemyChamps),
 		});
+		if (p2p?.link.role === "host" && !p2p.getCloseReason()) {
+			netSendAcc += dt;
+			if (netSendAcc >= 0.05) {
+				netSendAcc = 0;
+				p2p.link.send(encodeSnapshotForTeam(state, vision, enemyTeam));
+			}
+		}
+		const netLabel = p2p
+			? p2p.getCloseReason()
+				? "Офлайн"
+				: p2p.link.role === "host"
+					? "P2P Хост"
+					: "P2P Клиент"
+			: "Соло";
 		const teamSignals = getActiveTeamSignals(signals, player.team);
 		renderer.render(
 			state,
@@ -594,6 +745,7 @@ function startMatch(
 			ownedIds,
 			advice,
 			onFountainNow,
+			netLabel,
 		);
 		shop.update(
 			player,

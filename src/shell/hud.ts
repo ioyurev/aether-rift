@@ -22,6 +22,7 @@ export class MatchHud {
 	private readonly timeEl: HTMLSpanElement;
 	private readonly kdaEl: HTMLSpanElement;
 	private readonly goldEl: HTMLSpanElement;
+	private readonly netEl: HTMLSpanElement;
 	private readonly hpFill: HTMLDivElement;
 	private readonly manaFill: HTMLDivElement;
 	private readonly vitalsLabel: HTMLSpanElement;
@@ -43,6 +44,9 @@ export class MatchHud {
 		this.goldEl = document.createElement("span");
 		this.goldEl.className = "gold-pill";
 
+		this.netEl = document.createElement("span");
+		this.netEl.className = "net-pill";
+		this.netEl.textContent = "Соло";
 		const tabBtn = this.makeTopBtn("tab", "Сводка", () =>
 			this.toggleScoreboard(),
 		);
@@ -56,6 +60,7 @@ export class MatchHud {
 			this.timeEl,
 			this.kdaEl,
 			this.goldEl,
+			this.netEl,
 			tabBtn,
 			fsBtn,
 		);
@@ -208,7 +213,9 @@ export class MatchHud {
 		ownedIds: readonly string[],
 		advice: AdvisorPlan,
 		onFountain: boolean,
+		netStatus = "Соло",
 	): void {
+		this.netEl.textContent = netStatus;
 		this.currentQuickItem = advice.now?.item ?? null;
 		if (advice.now) {
 			const canAfford = canBuyItem(ownedIds, player.gold, advice.now.item);
