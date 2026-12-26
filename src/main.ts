@@ -75,7 +75,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	const actions = createElement("div", "actions");
 
 	let selectedSpec = "thorn";
-	let selectedTeam: Team = "blue";
 	let selectedKeystone: KeystoneId =
 		CHAMPION_DEFAULT_KEYSTONE.thorn ?? "sustained";
 	let selectedSpell2: SummonerSpellId = "heal";
@@ -151,29 +150,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	};
 	syncPickers();
 
-	const teamRow = createElement("div", "picker-row");
-	const btnBlue = createElement(
-		"button",
-		"btn btn-primary",
-		"Нижняя база (обычно)",
-	);
-	const btnRed = createElement("button", "btn", "Верхняя база (поворот 180°)");
-	btnBlue.type = "button";
-	btnRed.type = "button";
-	const syncTeam = (): void => {
-		btnBlue.classList.toggle("btn-primary", selectedTeam === "blue");
-		btnRed.classList.toggle("btn-primary", selectedTeam === "red");
-	};
-	btnBlue.addEventListener("click", () => {
-		selectedTeam = "blue";
-		syncTeam();
-	});
-	btnRed.addEventListener("click", () => {
-		selectedTeam = "red";
-		syncTeam();
-	});
-	teamRow.append(btnBlue, btnRed);
-
 	const enterBtn = createElement(
 		"button",
 		"btn btn-primary",
@@ -182,11 +158,12 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	enterBtn.type = "button";
 	enterBtn.title = strings.enterMatchReason;
 	enterBtn.addEventListener("click", () => {
+		const assignedTeam: Team = Math.random() < 0.5 ? "blue" : "red";
 		startMatch(
 			root,
 			strings,
 			selectedSpec,
-			selectedTeam,
+			assignedTeam,
 			selectedKeystone,
 			selectedSpell2,
 		);
@@ -260,7 +237,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		specRow,
 		runeRow,
 		spellRow,
-		teamRow,
 		actions,
 		reasonLine,
 		guideSection,
