@@ -291,12 +291,13 @@ export class GameAudio {
 		type: OscillatorType,
 		delay = 0,
 	): void {
-		if (!this.ctx || this.ctx.state !== "running") {
+		const ctx = this.ctx;
+		if (ctx?.state !== "running") {
 			return;
 		}
-		const start = this.ctx.currentTime + delay;
-		const osc = this.ctx.createOscillator();
-		const gain = this.ctx.createGain();
+		const start = ctx.currentTime + delay;
+		const osc = ctx.createOscillator();
+		const gain = ctx.createGain();
 		osc.type = type;
 		osc.frequency.setValueAtTime(freq, start);
 		if (endFreq !== freq) {

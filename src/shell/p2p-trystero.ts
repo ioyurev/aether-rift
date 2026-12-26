@@ -1,6 +1,16 @@
 import { joinRoom, type Room } from "trystero";
 import type { P2pLink } from "./p2p-manual";
 
+const FAST_NOSTR_RELAYS = [
+	"wss://relay.ditto.pub",
+	"wss://relay.nostr.net",
+	"wss://nostr.overmind.lol",
+	"wss://relay.primal.net",
+	"wss://relay.snort.social",
+	"wss://nostr.sathoarder.com",
+	"wss://soloco.nl",
+];
+
 interface TrysteroHandlers {
 	readonly onOpen: (link: P2pLink) => void;
 	readonly onMessage: (buf: ArrayBuffer) => void;
@@ -22,7 +32,13 @@ export class TrysteroRoomConnector {
 		if (normalized.length < 3) {
 			throw new Error("Код комнаты должен содержать минимум 3 символа");
 		}
-		const room = joinRoom({ appId: "aether-rift-p2p-v1" }, normalized);
+		const room = joinRoom(
+			{
+				appId: "aether-rift-p2p-v1",
+				relayConfig: { urls: FAST_NOSTR_RELAYS, redundancy: 4 },
+			},
+			normalized,
+		);
 		this.room = room;
 		const action = room.makeAction<ArrayBuffer>("aether");
 		let peerId: string | null = null;

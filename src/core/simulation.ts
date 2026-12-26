@@ -406,7 +406,21 @@ function performAutoAttack(
 		});
 	};
 
+	const faceToward = (targetPos: {
+		readonly x: number;
+		readonly y: number;
+	}): void => {
+		const d = normalize({
+			x: targetPos.x - champ.pos.x,
+			y: targetPos.y - champ.pos.y,
+		});
+		if (Math.abs(d.x) > 1e-4 || Math.abs(d.y) > 1e-4) {
+			champ.facing = d;
+		}
+	};
+
 	const hitChamp = (target: ChampionState): void => {
+		faceToward(target.pos);
 		pushFx(target.pos);
 		applyDamage(state, target, champ.ad, "physical", champ.id);
 		if (champ.specId === "veyra") {
@@ -421,6 +435,7 @@ function performAutoAttack(
 	};
 
 	const hitMinion = (m: MinionState): void => {
+		faceToward(m.pos);
 		pushFx(m.pos);
 		m.hp = Math.max(0, m.hp - champ.ad);
 		if (m.hp <= 0) {
@@ -431,6 +446,7 @@ function performAutoAttack(
 	};
 
 	const hitTower = (t: TowerState): void => {
+		faceToward(t.pos);
 		pushFx(t.pos);
 		damageTower(state, t, champ.ad, champ.team, champ.id);
 		champ.attackCooldown = 1 / atkSpeed;

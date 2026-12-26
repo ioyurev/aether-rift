@@ -204,6 +204,7 @@ describe("Minion waves, Wild Rift last-hit, and tower rules", () => {
 			enemyMinion.goldValue,
 		);
 		expect(blue.cs).toBe(1);
+		expect(blue.facing.x).toBeGreaterThan(0.5);
 	});
 
 	it("enforces Anti-Backdoor (-75%), escalating tower hits, and Nexus victory", () => {

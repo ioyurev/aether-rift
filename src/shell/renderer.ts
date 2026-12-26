@@ -44,6 +44,8 @@ export class ArenaRenderer {
 	private minimapPeek: Vec2 | null = null;
 	private lastHp = new Map<string, number>();
 	private lastGold = new Map<string, number>();
+	private smoothPos = new Map<string, Vec2>();
+	private animTime = 0;
 	private floats: FloatingText[] = [];
 	private width = 1280;
 	private height = 720;
@@ -296,6 +298,22 @@ export class ArenaRenderer {
 		fctx.globalCompositeOperation = "source-over";
 	}
 
+	private getSmoothPos(id: string, target: Vec2, dt: number): Vec2 {
+		const prev = this.smoothPos.get(id);
+		if (!prev || Math.hypot(target.x - prev.x, target.y - prev.y) > 220) {
+			const snap = { x: target.x, y: target.y };
+			this.smoothPos.set(id, snap);
+			return snap;
+		}
+		const alpha = Math.min(1, dt * 18);
+		const next = {
+			x: prev.x + (target.x - prev.x) * alpha,
+			y: prev.y + (target.y - prev.y) * alpha,
+		};
+		this.smoothPos.set(id, next);
+		return next;
+	}
+
 	render(
 		state: GameState,
 		world: WorldState,
@@ -307,22 +325,24 @@ export class ArenaRenderer {
 		dt: number,
 	): void {
 		const viewerTeam = player.team;
+		this.animTime += dt;
 		this.trackFeedback(state, vision, viewerTeam, dt);
 		const visible = filterVisibleForTeam(state, vision, viewerTeam, MAP_BUSHES);
 		const visibleChampIds = new Set(visible.champions.map((c) => c.id));
 		this.buildFogMask(state, vision, viewerTeam);
 
+		const playerSmoothWorld = this.getSmoothPos(player.id, player.pos, dt);
 		const targetCam = this.minimapPeek
 			? this.minimapPeek
 			: (() => {
-					const base = toClientCoords(player.pos, viewerTeam);
+					const base = toClientCoords(playerSmoothWorld, viewerTeam);
 					if (aim.active && !aim.cancelled) {
 						return { x: base.x + aim.dir.x * 110, y: base.y + aim.dir.y * 110 };
 					}
 					return base;
 				})();
 
-		const smooth = this.minimapPeek ? 0.35 : Math.min(1, dt * 8);
+		const smooth = this.minimapPeek ? 0.35 : Math.min(1, dt * 14);
 		this.camClient = {
 			x: this.camClient.x + (targetCam.x - this.camClient.x) * smooth,
 			y: this.camClient.y + (targetCam.y - this.camClient.y) * smooth,
@@ -364,10 +384,10 @@ export class ArenaRenderer {
 		}
 
 		// Subtle animated river shimmer
-		ctx.strokeStyle = `rgba(110, 232, 245, ${0.12 + 0.06 * Math.sin(state.time * 2.4)})`;
+		ctx.strokeStyle = `rgba(110, 232, 245, ${0.12 + 0.06 * Math.sin(this.animTime * 2.4)})`;
 		ctx.lineWidth = 42;
 		ctx.setLineDash([48, 86]);
-		ctx.lineDashOffset = -state.time * 40;
+		ctx.lineDashOffset = -this.animTime * 40;
 		ctx.beginPath();
 		ctx.moveTo(420, 420);
 		ctx.lineTo(3580, 3580);
@@ -470,7 +490,7 @@ export class ArenaRenderer {
 
 		// Minions with Wild Rift last-hit highlight (only visible enemies)
 		for (const m of visible.minions) {
-			const p = toClientCoords(m.pos, viewerTeam);
+			const p = toClientCoords(this.getSmoothPos(m.id, m.pos, dt), viewerTeam);
 			const isEnemy = m.team !== viewerTeam;
 			const executable = isEnemy && m.hp <= player.ad;
 			ctx.fillStyle = isEnemy ? "#cf5b63" : "#4b9be0";
@@ -626,9 +646,13 @@ export class ArenaRenderer {
 				continue;
 			}
 			const spec = getChampionSpec(c.specId);
-			const p = toClientCoords(c.pos, viewerTeam);
+			const smoothW =
+				c.id === player.id
+					? playerSmoothWorld
+					: this.getSmoothPos(c.id, c.pos, dt);
+			const p = toClientCoords(smoothW, viewerTeam);
 			const isPlayer = c.id === player.id;
-			const bob = Math.sin(state.time * 9) * (c.path.length > 0 ? 2 : 0.6);
+			const bob = Math.sin(this.animTime * 9) * (c.path.length > 0 ? 1.8 : 0.4);
 
 			ctx.save();
 			ctx.translate(p.x, p.y + bob);
