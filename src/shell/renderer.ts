@@ -439,13 +439,45 @@ export class ArenaRenderer {
 			ctx.restore();
 		}
 
-		// Towers & plating
+		// Towers, range rings & plating
 		for (const t of state.towers) {
 			if (t.destroyed) {
 				continue;
 			}
 			const p = toClientCoords(t.pos, viewerTeam);
-			ctx.fillStyle = t.team === viewerTeam ? "#2d6ea8" : "#a83c45";
+			const isAllyTower = t.team === viewerTeam;
+			const playerInside =
+				!isAllyTower &&
+				Math.hypot(player.pos.x - t.pos.x, player.pos.y - t.pos.y) <=
+					t.attackRange;
+			const targetingPlayer = !isAllyTower && t.targetId === player.id;
+
+			// Visible tower attack range ring for all live towers
+			ctx.save();
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, t.attackRange, 0, Math.PI * 2);
+			if (targetingPlayer) {
+				const pulse = 0.55 + 0.35 * Math.sin(this.animTime * 12);
+				ctx.fillStyle = `rgba(255, 68, 76, ${0.14 + 0.08 * pulse})`;
+				ctx.fill();
+				ctx.strokeStyle = `rgba(255, 92, 92, ${0.85})`;
+				ctx.lineWidth = 4;
+			} else if (playerInside) {
+				ctx.fillStyle = "rgba(255, 118, 74, 0.11)";
+				ctx.fill();
+				ctx.strokeStyle = "rgba(255, 130, 82, 0.78)";
+				ctx.lineWidth = 3;
+			} else {
+				ctx.strokeStyle = isAllyTower
+					? "rgba(84, 184, 255, 0.28)"
+					: "rgba(240, 104, 112, 0.36)";
+				ctx.lineWidth = 2;
+				ctx.setLineDash([14, 10]);
+			}
+			ctx.stroke();
+			ctx.restore();
+
+			ctx.fillStyle = isAllyTower ? "#2d6ea8" : "#a83c45";
 			ctx.beginPath();
 			ctx.arc(p.x, p.y, t.radius, 0, Math.PI * 2);
 			ctx.fill();

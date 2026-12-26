@@ -1,5 +1,9 @@
 import "./styles.css";
-import { computeBotCommands, createBotMemory } from "./core/bots";
+import {
+	applyBotJungleInteractions,
+	computeBotCommands,
+	createBotMemory,
+} from "./core/bots";
 import { getChampionSpec } from "./core/champions";
 import { AdvisorSession, type EnemySummary } from "./core/item-advisor";
 import { canBuyItem, getItemSpec, type ItemSpec } from "./core/items";
@@ -787,6 +791,7 @@ function startMatch(
 					}
 				}
 			}
+			applyBotJungleInteractions(state, world, vision, navGrid, activeBotIds);
 			stepWorld(state, world, SIM_TICK_DT);
 			tickVision(vision, SIM_TICK_DT);
 			tickSignals(signals, SIM_TICK_DT);

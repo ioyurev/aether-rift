@@ -97,12 +97,49 @@ describe("AI bots coordination, advisor buying, and 5v5 stability", () => {
 			createBotMemory(),
 			new Set(["ally_jg"]),
 		);
-		expect(cmds[0]?.moveDir).toBeDefined();
+		expect(cmds[0]?.moveTarget).toBeDefined();
 		expect(
 			getTeamChat(bus, "blue").some(
 				(m) => m.actorId === "ally_jg" && m.kind === "on_my_way",
 			),
 		).toBe(true);
+	});
+
+	it("navigates bots around jungle walls using A* moveTarget and retreats from tower aggro", () => {
+		const grid = createNavGrid(MAP_WALLS);
+		const state = createMatchState([
+			{ id: "b_top", specId: "thorn", team: "blue", role: "top" },
+			{ id: "r_mid", specId: "veyra", team: "red", role: "mid" },
+		]);
+		const bTop = state.champions[0];
+		const redOuter = state.towers.find(
+			(t) => t.team === "red" && t.lane === "top" && t.tier === 1,
+		);
+		if (!bTop || !redOuter) {
+			return;
+		}
+		// Stand under enemy tower without allied minions -> must retreat
+		bTop.pos = { x: redOuter.pos.x, y: redOuter.pos.y + 120 };
+		const cmds = computeBotCommands(
+			state,
+			createWorldState(),
+			createVisionState(),
+			createSignalBus(),
+			createBotMemory(),
+			new Set(["b_top"]),
+		);
+		expect(cmds[0]?.attackPressed).toBe(false);
+		expect(cmds[0]?.moveTarget).toBeDefined();
+
+		// Path from behind wall should actually reach goal via A*
+		bTop.pos = { x: 420, y: 1550 };
+		stepSimulation(
+			state,
+			[{ championId: "b_top", moveTarget: { x: 860, y: 1550 } }],
+			SIM_TICK_DT,
+			grid,
+		);
+		expect(bTop.path.length).toBeGreaterThan(0);
 	});
 
 	it("makes bots buy recommended items on fountain via item-advisor", () => {

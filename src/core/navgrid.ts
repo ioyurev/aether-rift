@@ -1,7 +1,7 @@
 import { CHAMPION_RADIUS, MAP_SIZE } from "./map";
 import type { RectObstacle, Vec2 } from "./types";
 
-const CELL_SIZE = 100;
+const CELL_SIZE = 50;
 const GRID_DIM = MAP_SIZE / CELL_SIZE;
 
 export interface NavGrid {
@@ -81,7 +81,7 @@ function findNearestWalkableCell(
 	if (grid.blocked[sy * grid.dim + sx] === 0) {
 		return { gx: sx, gy: sy };
 	}
-	for (let rad = 1; rad <= 6; rad += 1) {
+	for (let rad = 1; rad <= 10; rad += 1) {
 		for (let dy = -rad; dy <= rad; dy += 1) {
 			for (let dx = -rad; dx <= rad; dx += 1) {
 				const nx = sx + dx;
@@ -103,11 +103,11 @@ function findNearestWalkableCell(
 
 function hasLineOfSight(grid: NavGrid, a: Vec2, b: Vec2): boolean {
 	const distance = Math.hypot(b.x - a.x, b.y - a.y);
-	const steps = Math.max(1, Math.ceil(distance / 32));
+	const steps = Math.max(1, Math.ceil(distance / 24));
 	for (let i = 1; i < steps; i += 1) {
 		const t = i / steps;
 		const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-		if (!isPointWalkable(grid, p, CHAMPION_RADIUS - 2)) {
+		if (!isPointWalkable(grid, p, CHAMPION_RADIUS + 4)) {
 			return false;
 		}
 	}

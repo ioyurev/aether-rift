@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeBotCommands, createBotMemory } from "../src/core/bots";
+import {
+	applyBotJungleInteractions,
+	computeBotCommands,
+	createBotMemory,
+} from "../src/core/bots";
+import { getItemSpec } from "../src/core/items";
 import { createWorldState, stepWorld } from "../src/core/jungle";
 import { MAP_WALLS } from "../src/core/map";
 import { createNavGrid } from "../src/core/navgrid";
@@ -43,6 +48,7 @@ describe("Headless 5v5 balance simulation", () => {
 					? computeBotCommands(state, world, vision, bus, mem, botIds)
 					: [];
 			stepSimulation(state, cmds, SIM_TICK_DT, grid);
+			applyBotJungleInteractions(state, world, vision, grid, botIds);
 			stepWorld(state, world, SIM_TICK_DT);
 			tickVision(vision, SIM_TICK_DT);
 			tickSignals(bus, SIM_TICK_DT);
@@ -52,7 +58,13 @@ describe("Headless 5v5 balance simulation", () => {
 		}
 
 		expect(state.time).toBeGreaterThanOrEqual(60);
-		expect(state.champions.every((c) => c.gold >= 500)).toBe(true);
+		for (const c of state.champions) {
+			const spent = (mem.ownedItems[c.id] ?? []).reduce(
+				(s, id) => s + getItemSpec(id).cost,
+				0,
+			);
+			expect(c.gold + spent).toBeGreaterThanOrEqual(500);
+		}
 		expect(state.waveIndex).toBeGreaterThanOrEqual(3);
 	});
 });
