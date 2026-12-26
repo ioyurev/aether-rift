@@ -1,0 +1,23 @@
+{
+	"name": "aether-rift",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"preview": "vite preview",
+		"test": "vitest run",
+		"lint": "biome check .",
+		"typecheck": "tsc --noEmit",
+		"deadcode": "knip",
+		"check": "npm run lint && npm run typecheck && npm run deadcode && npm run test"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"knip": "^6.58.0",
+		"typescript": "^7.1.2",
+		"vite": "^8.4.6",
+		"vitest": "^5.1.2"
+	}
+}

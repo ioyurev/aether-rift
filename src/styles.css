@@ -1,0 +1,209 @@
+:root {
+	--bg-canvas: #11161d;
+	--bg-surface: #1a222d;
+	--bg-elevated: #232d3b;
+	--border-subtle: #324052;
+	--text-primary: #eef2f7;
+	--text-secondary: #b6c2d2;
+	--text-muted: #8b9bb0;
+	--accent-bg: #2f6feb;
+	--accent-bg-hover: #3c7df5;
+	--accent-text: #ffffff;
+	--disabled-bg: #26303d;
+	--disabled-text: #8b9bb0;
+	--radius-md: 8px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-6: 24px;
+	--space-8: 32px;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	width: 100%;
+	height: 100%;
+	background-color: var(--bg-canvas);
+	color: var(--text-primary);
+	font-family:
+		-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans",
+		sans-serif;
+	line-height: 1.5;
+	touch-action: none;
+	overscroll-behavior: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+#app {
+	width: 100%;
+	min-height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: var(--space-4);
+}
+
+.shell {
+	width: 100%;
+	max-width: 720px;
+	background-color: var(--bg-surface);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	padding: var(--space-6);
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+}
+
+.shell-header h1 {
+	margin: 0 0 var(--space-2) 0;
+	font-size: 28px;
+	line-height: 1.2;
+}
+
+.tagline {
+	margin: 0;
+	color: var(--text-secondary);
+	font-size: 16px;
+}
+
+.status-card {
+	background-color: var(--bg-elevated);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	padding: var(--space-4);
+}
+
+.status-card h2 {
+	margin: 0 0 var(--space-2) 0;
+	font-size: 18px;
+	line-height: 1.3;
+}
+
+.status-card p {
+	margin: 0;
+	color: var(--text-secondary);
+	font-size: 14px;
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3);
+	align-items: center;
+}
+
+.btn {
+	min-height: 44px;
+	min-width: 44px;
+	padding: 10px 16px;
+	border-radius: var(--radius-md);
+	border: 1px solid var(--border-subtle);
+	font-size: 15px;
+	font-weight: 600;
+	cursor: pointer;
+	background-color: var(--bg-elevated);
+	color: var(--text-primary);
+}
+
+.btn-primary {
+	background-color: var(--accent-bg);
+	border-color: var(--accent-bg);
+	color: var(--accent-text);
+}
+
+.btn-primary:hover:not(:disabled) {
+	background-color: var(--accent-bg-hover);
+}
+
+.btn:disabled {
+	background-color: var(--disabled-bg);
+	color: var(--disabled-text);
+	border-color: var(--border-subtle);
+	cursor: not-allowed;
+}
+
+.hint-line {
+	margin: 0;
+	color: var(--text-muted);
+	font-size: 13px;
+}
+
+.guide {
+	background-color: var(--bg-elevated);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	padding: var(--space-4);
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	touch-action: pan-y;
+}
+
+.guide[hidden] {
+	display: none;
+}
+
+.guide h2 {
+	margin: 0;
+	font-size: 16px;
+}
+
+.guide p {
+	margin: 0;
+	color: var(--text-secondary);
+	font-size: 14px;
+}
+
+.guide-list {
+	margin: 0;
+	padding-left: 20px;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	color: var(--text-secondary);
+	font-size: 14px;
+}
+
+.guide-list strong {
+	color: var(--text-primary);
+}
+
+.rotate-overlay {
+	position: fixed;
+	inset: 0;
+	background-color: var(--bg-canvas);
+	display: none;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	padding: var(--space-6);
+	gap: var(--space-3);
+	z-index: 100;
+}
+
+.rotate-overlay h2 {
+	margin: 0;
+	font-size: 22px;
+}
+
+.rotate-overlay p {
+	margin: 0;
+	max-width: 420px;
+	color: var(--text-secondary);
+	font-size: 15px;
+}
+
+@media (orientation: portrait) and (max-width: 900px) {
+	.rotate-overlay {
+		display: flex;
+	}
+}

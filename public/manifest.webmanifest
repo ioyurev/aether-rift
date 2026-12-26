@@ -1,0 +1,10 @@
+{
+	"name": "Эфирный Разлом",
+	"short_name": "Разлом",
+	"description": "Мобильная веб-MOBA 5v5 с P2P-мультиплеером без собственного сервера",
+	"start_url": "./",
+	"display": "fullscreen",
+	"orientation": "landscape",
+	"background_color": "#11161d",
+	"theme_color": "#11161d"
+}
