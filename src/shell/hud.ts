@@ -1,8 +1,10 @@
+import type { TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
 import { createIcon } from "./icons";
 
 export class MatchHud {
 	readonly root: HTMLDivElement;
+	private readonly chatFeed: HTMLDivElement;
 	private readonly scoreEl: HTMLSpanElement;
 	private readonly timeEl: HTMLSpanElement;
 	private readonly kdaEl: HTMLSpanElement;
@@ -90,7 +92,15 @@ export class MatchHud {
 		restartBtn.addEventListener("click", onRestart);
 		this.endModal.append(this.endTitle, restartBtn);
 
-		this.root.append(top, bottom, this.scoreboard, this.endModal);
+		this.chatFeed = document.createElement("div");
+		this.chatFeed.className = "chat-feed";
+		this.root.append(
+			top,
+			bottom,
+			this.chatFeed,
+			this.scoreboard,
+			this.endModal,
+		);
 	}
 
 	private makeTopBtn(
@@ -111,7 +121,20 @@ export class MatchHud {
 		this.scoreboard.hidden = !this.scoreboard.hidden;
 	}
 
-	update(state: GameState, player: ChampionState): void {
+	update(
+		state: GameState,
+		player: ChampionState,
+		chat: readonly TeamSignal[],
+	): void {
+		const chatNodes = chat.slice(-4).map((msg) => {
+			const line = document.createElement("div");
+			line.className = msg.isBot
+				? "chat-line chat-bot"
+				: "chat-line chat-player";
+			line.textContent = `${msg.actorName}: ${msg.text}`;
+			return line;
+		});
+		this.chatFeed.replaceChildren(...chatNodes);
 		const allyKills = state.champions
 			.filter((c) => c.team === player.team)
 			.reduce((s, c) => s + c.kills, 0);

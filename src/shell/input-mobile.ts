@@ -36,6 +36,7 @@ export class MobileInputController {
 	private joyOrigin: Vec2 = { x: 0, y: 0 };
 	private moveClient: Vec2 = { x: 0, y: 0 };
 	private attackHeld = false;
+	private pendingAttackTap = false;
 	private focusMode: FocusMode = "auto";
 	private pendingCast: { slot: AbilitySlot; dir: Vec2 } | null = null;
 	private pendingSummoner: 0 | 1 | null = null;
@@ -78,6 +79,7 @@ export class MobileInputController {
 			e.stopPropagation();
 			this.focusMode = "auto";
 			this.attackHeld = true;
+			this.pendingAttackTap = true;
 		});
 		atkBtn.addEventListener("pointerup", () => {
 			this.attackHeld = false;
@@ -96,6 +98,7 @@ export class MobileInputController {
 			e.stopPropagation();
 			this.focusMode = "minion";
 			this.attackHeld = true;
+			this.pendingAttackTap = true;
 		});
 		minionBtn.addEventListener("pointerup", () => {
 			this.attackHeld = false;
@@ -112,6 +115,7 @@ export class MobileInputController {
 			e.stopPropagation();
 			this.focusMode = "tower";
 			this.attackHeld = true;
+			this.pendingAttackTap = true;
 		});
 		towerBtn.addEventListener("pointerup", () => {
 			this.attackHeld = false;
@@ -362,14 +366,16 @@ export class MobileInputController {
 		const summoner = this.pendingSummoner;
 		const recall = this.pendingRecall;
 		const levelUpSlot = this.pendingLevelUp;
+		const attackTap = this.pendingAttackTap;
 		this.pendingCast = null;
 		this.pendingSummoner = null;
 		this.pendingRecall = false;
 		this.pendingLevelUp = null;
+		this.pendingAttackTap = false;
 
 		return {
 			moveDir: hasMove ? toWorldDir(this.moveClient, player.team) : undefined,
-			attackPressed: this.attackHeld,
+			attackPressed: this.attackHeld || attackTap,
 			focusPreference: this.focusMode,
 			castSlot: cast?.slot,
 			castDir: cast ? toWorldDir(cast.dir, player.team) : undefined,

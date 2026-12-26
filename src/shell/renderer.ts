@@ -1,4 +1,5 @@
 import { getChampionSpec } from "../core/champions";
+import { EPIC_BUFF_NAMES, type WorldState } from "../core/jungle";
 import {
 	FOUNTAINS,
 	LANE_WAYPOINTS,
@@ -8,6 +9,7 @@ import {
 	toClientCoords,
 	toWorldCoords,
 } from "../core/map";
+import type { TeamSignal } from "../core/pings";
 import type { ChampionState, GameState, Team, Vec2 } from "../core/types";
 import {
 	filterVisibleForTeam,
@@ -296,9 +298,12 @@ export class ArenaRenderer {
 
 	render(
 		state: GameState,
+		world: WorldState,
 		vision: VisionState,
+		signals: readonly TeamSignal[],
 		player: ChampionState,
 		aim: AimPreview,
+		showAttackRange: boolean,
 		dt: number,
 	): void {
 		const viewerTeam = player.team;
@@ -368,6 +373,19 @@ export class ArenaRenderer {
 		ctx.lineTo(3580, 3580);
 		ctx.stroke();
 		ctx.setLineDash([]);
+
+		// Player attack range cue while attacking
+		if (showAttackRange && player.deadTimer <= 0) {
+			const pc = toClientCoords(player.pos, viewerTeam);
+			ctx.save();
+			ctx.strokeStyle = "rgba(180, 224, 255, 0.35)";
+			ctx.lineWidth = 2.5;
+			ctx.setLineDash([12, 10]);
+			ctx.beginPath();
+			ctx.arc(pc.x, pc.y, player.attackRange, 0, Math.PI * 2);
+			ctx.stroke();
+			ctx.restore();
+		}
 
 		// Aim indicator
 		if (aim.active) {
@@ -475,6 +493,97 @@ export class ArenaRenderer {
 			);
 		}
 
+		// Jungle plants & monsters
+		for (const pl of world.plants) {
+			if (!pl.alive) {
+				continue;
+			}
+			const p = toClientCoords(pl.pos, viewerTeam);
+			ctx.fillStyle =
+				pl.kind === "healing_fruit"
+					? "#52d681"
+					: pl.kind === "blast_cone"
+						? "#f4a261"
+						: "#62c6f2";
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, 18, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.strokeStyle = "#eef6ff";
+			ctx.lineWidth = 2;
+			ctx.stroke();
+		}
+		for (const jm of world.monsters) {
+			if (!jm.alive) {
+				continue;
+			}
+			const p = toClientCoords(jm.pos, viewerTeam);
+			ctx.fillStyle =
+				jm.kind === "blue_buff"
+					? "#4ea8de"
+					: jm.kind === "red_buff"
+						? "#e76f51"
+						: jm.kind === "scuttler"
+							? "#5ec2b7"
+							: "#b06bf5";
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, jm.radius, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.strokeStyle = "#fff3b0";
+			ctx.lineWidth = 2.5;
+			ctx.stroke();
+			this.drawBar(
+				p.x,
+				p.y - jm.radius - 12,
+				58,
+				6,
+				jm.hp / jm.maxHp,
+				"#d6a4ff",
+				"#090e14",
+			);
+			ctx.font = "bold 12px sans-serif";
+			ctx.textAlign = "center";
+			ctx.fillStyle = "#e7efff";
+			ctx.fillText(EPIC_BUFF_NAMES[jm.kind], p.x, p.y - jm.radius - 18);
+		}
+
+		// Attack FX (melee slash arc, ranged bolts, hit sparks)
+		for (const fx of state.attackFx) {
+			const progress = 1 - Math.max(0, fx.remaining / fx.maxLife);
+			const alpha = Math.max(0, 1 - progress);
+			const fp = toClientCoords(fx.from, viewerTeam);
+			const tp = toClientCoords(fx.to, viewerTeam);
+			const isAlly = fx.team === viewerTeam;
+			ctx.save();
+			ctx.globalAlpha = alpha;
+			if (fx.kind === "slash") {
+				const angle = Math.atan2(tp.y - fp.y, tp.x - fp.x);
+				ctx.strokeStyle = isAlly ? "#9be7ff" : "#ff9aa2";
+				ctx.lineWidth = 7 * (1 - progress * 0.5);
+				ctx.beginPath();
+				ctx.arc(tp.x, tp.y, 26 + progress * 14, angle - 0.9, angle + 0.9);
+				ctx.stroke();
+			} else {
+				const bx = fp.x + (tp.x - fp.x) * progress;
+				const by = fp.y + (tp.y - fp.y) * progress;
+				ctx.strokeStyle = isAlly ? "#fff3b0" : "#ff8e96";
+				ctx.lineWidth = 4;
+				ctx.beginPath();
+				ctx.moveTo(bx - (tp.x - fp.x) * 0.14, by - (tp.y - fp.y) * 0.14);
+				ctx.lineTo(bx, by);
+				ctx.stroke();
+				ctx.fillStyle = isAlly ? "#ffe89a" : "#ff7b85";
+				ctx.beginPath();
+				ctx.arc(bx, by, 6, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.strokeStyle = isAlly ? "#ffffff" : "#ffc2c7";
+			ctx.lineWidth = 2.5;
+			ctx.beginPath();
+			ctx.arc(tp.x, tp.y, 8 + progress * 16, 0, Math.PI * 2);
+			ctx.stroke();
+			ctx.restore();
+		}
+
 		// Zones & projectiles
 		for (const z of state.zones) {
 			const p = toClientCoords(z.pos, viewerTeam);
@@ -492,6 +601,20 @@ export class ArenaRenderer {
 			ctx.beginPath();
 			ctx.arc(p.x, p.y, Math.max(8, pr.width * 0.42), 0, Math.PI * 2);
 			ctx.fill();
+		}
+
+		// Team tactical pings on arena
+		for (const sig of signals) {
+			const p = toClientCoords(sig.pos, viewerTeam);
+			const pulse = 18 + ((state.time * 42) % 44);
+			ctx.save();
+			ctx.strokeStyle =
+				sig.kind === "danger" || sig.kind === "retreat" ? "#ff7b85" : "#ffe082";
+			ctx.lineWidth = 4;
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, pulse, 0, Math.PI * 2);
+			ctx.stroke();
+			ctx.restore();
 		}
 
 		// Fog of war overlay (client-space aligned)
@@ -602,6 +725,8 @@ export class ArenaRenderer {
 
 		this.drawMinimap(
 			state,
+			world,
+			signals,
 			visible.minions,
 			visibleChampIds,
 			player,
@@ -627,6 +752,8 @@ export class ArenaRenderer {
 
 	private drawMinimap(
 		state: GameState,
+		world: WorldState,
+		signals: readonly TeamSignal[],
 		visibleMinions: GameState["minions"],
 		visibleChampIds: ReadonlySet<string>,
 		player: ChampionState,
@@ -665,6 +792,35 @@ export class ArenaRenderer {
 			const p = toClientCoords(t.pos, viewerTeam);
 			ctx.fillStyle = t.team === viewerTeam ? "#54b8ff" : "#f06870";
 			ctx.fillRect(x0 + p.x * k - 2.5, y0 + p.y * k - 2.5, 5, 5);
+		}
+		for (const jm of world.monsters) {
+			if (!jm.alive) {
+				continue;
+			}
+			const isEpic =
+				jm.kind === "dragon_fire" ||
+				jm.kind === "dragon_earth" ||
+				jm.kind === "dragon_ocean" ||
+				jm.kind === "elder_dragon" ||
+				jm.kind === "void_ram" ||
+				jm.kind === "rift_lord";
+			if (!isEpic) {
+				continue;
+			}
+			const p = toClientCoords(jm.pos, viewerTeam);
+			ctx.fillStyle = "#c77dff";
+			ctx.beginPath();
+			ctx.arc(x0 + p.x * k, y0 + p.y * k, 3.5, 0, Math.PI * 2);
+			ctx.fill();
+		}
+		for (const sig of signals) {
+			const p = toClientCoords(sig.pos, viewerTeam);
+			ctx.strokeStyle =
+				sig.kind === "danger" || sig.kind === "retreat" ? "#ff7b85" : "#ffe082";
+			ctx.lineWidth = 2;
+			ctx.beginPath();
+			ctx.arc(x0 + p.x * k, y0 + p.y * k, 5, 0, Math.PI * 2);
+			ctx.stroke();
 		}
 		for (const c of state.champions) {
 			if (c.deadTimer > 0 || !visibleChampIds.has(c.id)) {

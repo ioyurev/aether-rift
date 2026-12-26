@@ -279,6 +279,15 @@ export interface MatchParticipantConfig {
 	readonly summonerSpells?: [SummonerSpellId, SummonerSpellId];
 }
 
+interface AttackFx {
+	readonly from: Vec2;
+	readonly to: Vec2;
+	readonly kind: "slash" | "bolt";
+	readonly team: Team;
+	remaining: number;
+	readonly maxLife: number;
+}
+
 export interface GameState {
 	tick: number;
 	time: number;
@@ -295,4 +304,5 @@ export interface GameState {
 	projectiles: ProjectileState[];
 	zones: ZoneState[];
 	events: CombatEvent[];
+	attackFx: AttackFx[];
 }

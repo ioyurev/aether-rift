@@ -1,6 +1,19 @@
 import "./styles.css";
-import { MAP_WALLS } from "./core/map";
+import { computeBotCommands, createBotMemory } from "./core/bots";
+import {
+	createWorldState,
+	damageMonster,
+	hitPlant,
+	stepWorld,
+} from "./core/jungle";
+import { dist, MAP_WALLS } from "./core/map";
 import { createNavGrid } from "./core/navgrid";
+import {
+	createSignalBus,
+	getActiveTeamSignals,
+	getTeamChat,
+	tickSignals,
+} from "./core/pings";
 import {
 	createMatchState,
 	SIM_TICK_DT,
@@ -198,15 +211,33 @@ function startMatch(
 	const enemySpec = specId === "thorn" ? "veyra" : "thorn";
 	const navGrid = createNavGrid(MAP_WALLS);
 	const vision = createVisionState();
-	const state = createMatchState([
-		{ id: "player", specId, team, role: specId === "thorn" ? "top" : "bot" },
-		{
-			id: "enemy_1",
-			specId: enemySpec,
+	const world = createWorldState();
+	const signals = createSignalBus();
+	const botMemory = createBotMemory();
+	const roster = ["thorn", "kaelin", "solaris", "veyra", "bastion"] as const;
+	const roles = ["top", "jungle", "mid", "bot", "support"] as const;
+	const playerRole: (typeof roles)[number] = specId === "thorn" ? "top" : "bot";
+	const allySpecs = roster.filter((id) => id !== specId);
+	const allyRoles = roles.filter((r) => r !== playerRole);
+	const participants = [
+		{ id: "player", specId, team, role: playerRole },
+		...allySpecs.map((id, i) => ({
+			id: `ally_${i}`,
+			specId: id,
+			team,
+			role: allyRoles[i] ?? "mid",
+		})),
+		...roster.map((id, i) => ({
+			id: `enemy_${i}`,
+			specId: id === enemySpec ? enemySpec : id,
 			team: enemyTeam,
-			role: enemySpec === "thorn" ? "top" : "bot",
-		},
-	]);
+			role: roles[i] ?? "mid",
+		})),
+	];
+	const botIds = new Set(
+		participants.filter((p) => p.id !== "player").map((p) => p.id),
+	);
+	const state = createMatchState(participants);
 	const player = state.champions[0];
 	if (!player) {
 		throw new Error("Player champion missing");
@@ -275,12 +306,64 @@ function startMatch(
 		};
 
 		while (acc >= SIM_TICK_DT) {
-			stepSimulation(state, [cmd], SIM_TICK_DT, navGrid);
+			const botCmds = computeBotCommands(
+				state,
+				world,
+				vision,
+				signals,
+				botMemory,
+				botIds,
+			);
+			stepSimulation(state, [cmd, ...botCmds], SIM_TICK_DT, navGrid);
+			if (
+				cmd.attackPressed &&
+				player.deadTimer <= 0 &&
+				player.attackCooldown <= 0
+			) {
+				const hitMonster = world.monsters.find(
+					(jm) =>
+						jm.alive &&
+						dist(jm.pos, player.pos) <= player.attackRange + jm.radius,
+				);
+				if (hitMonster) {
+					state.attackFx.push({
+						from: { x: player.pos.x, y: player.pos.y },
+						to: { x: hitMonster.pos.x, y: hitMonster.pos.y },
+						kind: player.attackRange > 140 ? "bolt" : "slash",
+						team: player.team,
+						remaining: 0.24,
+						maxLife: 0.24,
+					});
+					damageMonster(state, world, vision, hitMonster, player.ad, player);
+					player.attackCooldown = 1 / player.attackSpeed;
+				} else {
+					const plant = world.plants.find(
+						(pl) =>
+							pl.alive && dist(pl.pos, player.pos) <= player.attackRange + 28,
+					);
+					if (plant) {
+						hitPlant(state, vision, plant, player, player.facing, navGrid);
+						player.attackCooldown = 0.6;
+					}
+				}
+			}
+			stepWorld(state, world, SIM_TICK_DT);
 			tickVision(vision, SIM_TICK_DT);
+			tickSignals(signals, SIM_TICK_DT);
 			acc -= SIM_TICK_DT;
 		}
-		renderer.render(state, vision, player, m.aimPreview, dt);
-		hud.update(state, player);
+		const teamSignals = getActiveTeamSignals(signals, player.team);
+		renderer.render(
+			state,
+			world,
+			vision,
+			teamSignals,
+			player,
+			m.aimPreview,
+			Boolean(cmd.attackPressed),
+			dt,
+		);
+		hud.update(state, player, getTeamChat(signals, player.team));
 		rafId = requestAnimationFrame(frame);
 	};
 	rafId = requestAnimationFrame(frame);

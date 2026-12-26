@@ -106,6 +106,7 @@ export function createMatchState(
 		projectiles: [],
 		zones: [],
 		events: [],
+		attackFx: [],
 	};
 }
 
@@ -393,7 +394,20 @@ function performAutoAttack(
 	const veyraBonus = champ.specId === "veyra" ? champ.passiveStacks * 0.06 : 0;
 	const atkSpeed = champ.attackSpeed * (1 + asBonus + veyraBonus);
 
+	const fxKind = getChampionSpec(champ.specId).isMelee ? "slash" : "bolt";
+	const pushFx = (to: { readonly x: number; readonly y: number }): void => {
+		state.attackFx.push({
+			from: { x: champ.pos.x, y: champ.pos.y },
+			to: { x: to.x, y: to.y },
+			kind: fxKind,
+			team: champ.team,
+			remaining: 0.24,
+			maxLife: 0.24,
+		});
+	};
+
 	const hitChamp = (target: ChampionState): void => {
+		pushFx(target.pos);
 		applyDamage(state, target, champ.ad, "physical", champ.id);
 		if (champ.specId === "veyra") {
 			champ.passiveStacks = Math.min(4, champ.passiveStacks + 1);
@@ -407,6 +421,7 @@ function performAutoAttack(
 	};
 
 	const hitMinion = (m: MinionState): void => {
+		pushFx(m.pos);
 		m.hp = Math.max(0, m.hp - champ.ad);
 		if (m.hp <= 0) {
 			handleMinionDeath(state, m, champ.id);
@@ -416,6 +431,7 @@ function performAutoAttack(
 	};
 
 	const hitTower = (t: TowerState): void => {
+		pushFx(t.pos);
 		damageTower(state, t, champ.ad, champ.team, champ.id);
 		champ.attackCooldown = 1 / atkSpeed;
 		champ.recallRemaining = 0;
@@ -463,6 +479,10 @@ export function stepSimulation(
 
 	state.tick += 1;
 	state.time += dt;
+	for (const fx of state.attackFx) {
+		fx.remaining -= dt;
+	}
+	state.attackFx = state.attackFx.filter((fx) => fx.remaining > 0);
 
 	if (state.time >= state.nextWaveTime) {
 		spawnWave(state);
@@ -727,6 +747,14 @@ export function stepSimulation(
 
 		if (enemyMinion) {
 			if (minion.attackCooldown <= 0) {
+				state.attackFx.push({
+					from: { x: minion.pos.x, y: minion.pos.y },
+					to: { x: enemyMinion.pos.x, y: enemyMinion.pos.y },
+					kind: minion.kind === "ranged" ? "bolt" : "slash",
+					team: minion.team,
+					remaining: 0.16,
+					maxLife: 0.16,
+				});
 				enemyMinion.hp = Math.max(0, enemyMinion.hp - minion.ad);
 				if (enemyMinion.hp <= 0) {
 					handleMinionDeath(state, enemyMinion);
@@ -735,11 +763,27 @@ export function stepSimulation(
 			}
 		} else if (enemyTower) {
 			if (minion.attackCooldown <= 0) {
+				state.attackFx.push({
+					from: { x: minion.pos.x, y: minion.pos.y },
+					to: { x: enemyTower.pos.x, y: enemyTower.pos.y },
+					kind: minion.kind === "ranged" ? "bolt" : "slash",
+					team: minion.team,
+					remaining: 0.16,
+					maxLife: 0.16,
+				});
 				damageTower(state, enemyTower, minion.ad, minion.team);
 				minion.attackCooldown = 1.1;
 			}
 		} else if (enemyChamp) {
 			if (minion.attackCooldown <= 0) {
+				state.attackFx.push({
+					from: { x: minion.pos.x, y: minion.pos.y },
+					to: { x: enemyChamp.pos.x, y: enemyChamp.pos.y },
+					kind: minion.kind === "ranged" ? "bolt" : "slash",
+					team: minion.team,
+					remaining: 0.16,
+					maxLife: 0.16,
+				});
 				applyDamage(state, enemyChamp, minion.ad, "physical", undefined);
 				minion.attackCooldown = 1.1;
 			}

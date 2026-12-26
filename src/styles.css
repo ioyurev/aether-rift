@@ -563,6 +563,30 @@ body {
 	border-left-color: #e06c75;
 }
 
+.chat-feed {
+	position: absolute;
+	left: 10px;
+	top: 142px;
+	max-width: 240px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	pointer-events: none;
+}
+
+.chat-line {
+	padding: 3px 8px;
+	border-radius: 6px;
+	background: rgba(13, 19, 28, 0.78);
+	border-left: 3px solid #4ea8de;
+	font-size: 11px;
+	color: #eef2f7;
+}
+
+.chat-player {
+	border-left-color: #ffe082;
+}
+
 @media (max-height: 540px) {
 	#app {
 		padding: var(--space-2);
