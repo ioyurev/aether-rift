@@ -1,0 +1,504 @@
+import { SUMMONER_SPELLS } from "./champions";
+import { dist, normalize } from "./map";
+import { type NavGrid, resolveWallCollision } from "./navgrid";
+import type {
+	AbilitySpec,
+	ChampionState,
+	DamageType,
+	GameState,
+	SummonerSpellId,
+	Vec2,
+} from "./types";
+
+export function mitigateDamage(
+	raw: number,
+	resist: number,
+	damageType: DamageType,
+): number {
+	if (raw <= 0) {
+		return 0;
+	}
+	if (damageType === "true") {
+		return raw;
+	}
+	const effectiveResist = Math.max(-50, resist);
+	const multiplier =
+		effectiveResist >= 0
+			? 100 / (100 + effectiveResist)
+			: 2 - 100 / (100 - effectiveResist);
+	return raw * multiplier;
+}
+
+export function applyHeal(target: ChampionState, amount: number): number {
+	if (target.deadTimer > 0 || amount <= 0) {
+		return 0;
+	}
+	const hasGrievous = target.buffs.some((b) => b.kind === "grievous_wounds");
+	const effective = hasGrievous ? amount * 0.5 : amount;
+	const before = target.hp;
+	target.hp = Math.min(target.maxHp, target.hp + effective);
+	return target.hp - before;
+}
+
+function grantKillCredit(
+	state: GameState,
+	victim: ChampionState,
+	killerId: string | undefined,
+): void {
+	victim.deaths += 1;
+	victim.deadTimer = Math.min(52, 6 + Math.floor(state.time / 28) * 3);
+	victim.hp = 0;
+	victim.recallRemaining = 0;
+	victim.path = [];
+	const bountyBonus = Math.max(0, Math.min(450, (victim.killStreak - 1) * 100));
+	victim.killStreak = 0;
+
+	const killer = killerId
+		? state.champions.find((c) => c.id === killerId)
+		: undefined;
+	if (!killer || killer.team === victim.team) {
+		return;
+	}
+
+	killer.kills += 1;
+	killer.killStreak += 1;
+	let reward = 300 + bountyBonus;
+	if (!state.firstBloodTaken) {
+		state.firstBloodTaken = true;
+		reward += 150;
+		state.events.push({
+			time: state.time,
+			kind: "first_blood",
+			actorId: killer.id,
+			targetId: victim.id,
+			team: killer.team,
+			value: 150,
+		});
+	}
+	killer.gold += reward;
+	killer.xp += 180;
+
+	for (const [assisterId, hitTime] of Object.entries(victim.recentDamagers)) {
+		if (assisterId === killer.id || state.time - hitTime > 10) {
+			continue;
+		}
+		const assister = state.champions.find((c) => c.id === assisterId);
+		if (assister && assister.team === killer.team) {
+			assister.assists += 1;
+			assister.gold += 150;
+			assister.xp += 90;
+		}
+	}
+
+	victim.recentDamagers = {};
+	state.events.push({
+		time: state.time,
+		kind: "kill",
+		actorId: killer.id,
+		targetId: victim.id,
+		team: killer.team,
+		value: reward,
+	});
+}
+
+export function applyDamage(
+	state: GameState,
+	target: ChampionState,
+	rawAmount: number,
+	damageType: DamageType,
+	attackerId: string | undefined,
+	armorPenRatio = 0,
+): number {
+	if (target.deadTimer > 0 || rawAmount <= 0) {
+		return 0;
+	}
+	const resistBase =
+		damageType === "physical" ? target.armor * (1 - armorPenRatio) : target.mr;
+	const bonusResist = target.buffs
+		.filter((b) => b.kind === "armor_mr")
+		.reduce((sum, b) => sum + b.value, 0);
+	const dealt = mitigateDamage(rawAmount, resistBase + bonusResist, damageType);
+
+	let remaining = dealt;
+	for (const buff of target.buffs) {
+		if (buff.kind === "shield" && buff.value > 0 && remaining > 0) {
+			const absorbed = Math.min(buff.value, remaining);
+			buff.value -= absorbed;
+			remaining -= absorbed;
+		}
+	}
+	target.buffs = target.buffs.filter(
+		(b) => b.kind !== "shield" || b.value > 0.01,
+	);
+
+	target.hp = Math.max(0, target.hp - remaining);
+	if (dealt > 0) {
+		target.recallRemaining = 0;
+		if (attackerId) {
+			target.recentDamagers[attackerId] = state.time;
+		}
+		if (target.specId === "thorn") {
+			target.passiveStacks = Math.min(5, target.passiveStacks + 1);
+		}
+	}
+
+	if (target.hp <= 0) {
+		grantKillCredit(state, target, attackerId);
+	}
+	return dealt;
+}
+
+function isSilencedOrStunned(c: ChampionState): boolean {
+	return c.statuses.some(
+		(s) => s.type === "stun" || s.type === "silence" || s.type === "stasis",
+	);
+}
+
+function computeAbilityDamage(
+	caster: ChampionState,
+	spec: AbilitySpec,
+): number {
+	const rank = Math.max(1, caster.abilityLevels[spec.slot]);
+	const rankScale = 1 + (rank - 1) * 0.22;
+	return (
+		spec.baseDamage * rankScale +
+		caster.ad * spec.adRatio +
+		caster.ap * spec.apRatio
+	);
+}
+
+export function castAbility(
+	state: GameState,
+	caster: ChampionState,
+	spec: AbilitySpec,
+	dir: Vec2,
+	targetPos: Vec2 | undefined,
+	targetId: string | undefined,
+	navGrid: NavGrid,
+): boolean {
+	if (caster.deadTimer > 0 || isSilencedOrStunned(caster)) {
+		return false;
+	}
+	if (
+		caster.abilityLevels[spec.slot] <= 0 ||
+		caster.abilityCooldowns[spec.slot] > 0
+	) {
+		return false;
+	}
+	if (caster.mana < spec.manaCost) {
+		return false;
+	}
+
+	const normDir = normalize(dir.x === 0 && dir.y === 0 ? caster.facing : dir);
+	const rawDamage = computeAbilityDamage(caster, spec);
+
+	switch (spec.kind) {
+		case "self_buff": {
+			const dur = spec.buffDuration ?? 3;
+			if (spec.shield) {
+				caster.buffs.push({
+					kind: "shield",
+					remaining: dur,
+					value: spec.shield + caster.maxHp * 0.08,
+				});
+			}
+			if (spec.moveSpeedBonus) {
+				caster.buffs.push({
+					kind: "move_speed",
+					remaining: dur,
+					value: spec.moveSpeedBonus,
+				});
+			}
+			if (spec.attackSpeedBonus) {
+				caster.buffs.push({
+					kind: "attack_speed",
+					remaining: dur,
+					value: spec.attackSpeedBonus,
+				});
+			}
+			break;
+		}
+		case "ally_cast": {
+			const ally =
+				state.champions.find(
+					(c) =>
+						c.id === targetId && c.team === caster.team && c.deadTimer <= 0,
+				) ?? caster;
+			if (spec.heal) {
+				applyHeal(ally, spec.heal + caster.ap * 0.35);
+			}
+			if (spec.shield) {
+				ally.buffs.push({
+					kind: "shield",
+					remaining: spec.buffDuration ?? 3,
+					value: spec.shield,
+				});
+			}
+			break;
+		}
+		case "skillshot": {
+			state.nextEntityId += 1;
+			state.projectiles.push({
+				id: `proj_${state.nextEntityId}`,
+				ownerId: caster.id,
+				team: caster.team,
+				pos: { ...caster.pos },
+				origin: { ...caster.pos },
+				dir: normDir,
+				speed: spec.speed ?? 800,
+				maxRange: spec.range,
+				width: spec.width ?? 32,
+				damage: rawDamage,
+				damageType: spec.damageType,
+				pierceLeft: spec.pierceCount ?? 1,
+				hitIds: [],
+				ccType: spec.ccType,
+				ccDuration: spec.ccDuration,
+				ccMagnitude: spec.ccMagnitude,
+				stunScaleByDistance: spec.stunScaleByDistance,
+			});
+			break;
+		}
+		case "aoe_zone": {
+			const center = targetPos ?? {
+				x: caster.pos.x + normDir.x * Math.min(spec.range, 200),
+				y: caster.pos.y + normDir.y * Math.min(spec.range, 200),
+			};
+			state.nextEntityId += 1;
+			state.zones.push({
+				id: `zone_${state.nextEntityId}`,
+				ownerId: caster.id,
+				team: caster.team,
+				pos: center,
+				radius: spec.radius ?? 140,
+				remaining: 0.4,
+				damage: rawDamage,
+				damageType: spec.damageType,
+				ccType: spec.ccType,
+				ccDuration: spec.ccDuration,
+				ccMagnitude: spec.ccMagnitude,
+			});
+			break;
+		}
+		case "dash": {
+			const dashDir = spec.backwardDash
+				? { x: -normDir.x, y: -normDir.y }
+				: normDir;
+			const dest = {
+				x: caster.pos.x + dashDir.x * spec.range,
+				y: caster.pos.y + dashDir.y * spec.range,
+			};
+			caster.pos = resolveWallCollision(dest, caster.radius, navGrid.walls);
+			caster.path = [];
+			if (rawDamage > 0) {
+				const enemy = state.champions.find(
+					(c) =>
+						c.team !== caster.team &&
+						c.deadTimer <= 0 &&
+						dist(c.pos, caster.pos) <= caster.attackRange + 80,
+				);
+				if (enemy) {
+					applyDamage(state, enemy, rawDamage, spec.damageType, caster.id);
+				}
+			}
+			break;
+		}
+		case "cone_cleave": {
+			const radius = spec.radius ?? spec.range;
+			let hitChampion = false;
+			for (const enemy of state.champions) {
+				if (enemy.team === caster.team || enemy.deadTimer > 0) {
+					continue;
+				}
+				const d = dist(caster.pos, enemy.pos);
+				if (d > radius + enemy.radius) {
+					continue;
+				}
+				hitChampion = true;
+				applyDamage(state, enemy, rawDamage, spec.damageType, caster.id);
+				if (spec.ccType && spec.ccDuration) {
+					enemy.statuses.push({
+						type: spec.ccType,
+						remaining: spec.ccDuration,
+						magnitude: spec.ccMagnitude ?? 0.3,
+					});
+				}
+				if (spec.pullDistance && d > 1) {
+					const pullDir = normalize({
+						x: caster.pos.x - enemy.pos.x,
+						y: caster.pos.y - enemy.pos.y,
+					});
+					enemy.pos = resolveWallCollision(
+						{
+							x:
+								enemy.pos.x +
+								pullDir.x *
+									Math.min(spec.pullDistance, d - caster.radius - enemy.radius),
+							y:
+								enemy.pos.y +
+								pullDir.y *
+									Math.min(spec.pullDistance, d - caster.radius - enemy.radius),
+						},
+						enemy.radius,
+						navGrid.walls,
+					);
+				}
+			}
+			for (const minion of state.minions) {
+				if (
+					minion.team !== caster.team &&
+					dist(caster.pos, minion.pos) <= radius + minion.radius
+				) {
+					minion.hp = Math.max(0, minion.hp - rawDamage);
+				}
+			}
+			if (hitChampion && spec.outerEdgeHealRatio) {
+				applyHeal(caster, (caster.maxHp - caster.hp) * spec.outerEdgeHealRatio);
+			}
+			break;
+		}
+		case "targeted_bolt": {
+			const enemy =
+				state.champions.find(
+					(c) =>
+						c.id === targetId &&
+						c.team !== caster.team &&
+						c.deadTimer <= 0 &&
+						dist(caster.pos, c.pos) <= spec.range + c.radius,
+				) ??
+				state.champions.find(
+					(c) =>
+						c.team !== caster.team &&
+						c.deadTimer <= 0 &&
+						dist(caster.pos, c.pos) <= spec.range + c.radius,
+				);
+			if (!enemy) {
+				return false;
+			}
+			const missingBonus = spec.executeMissingHpRatio
+				? (enemy.maxHp - enemy.hp) * spec.executeMissingHpRatio
+				: 0;
+			applyDamage(
+				state,
+				enemy,
+				rawDamage + missingBonus,
+				spec.damageType,
+				caster.id,
+			);
+			break;
+		}
+		case "channel_spin": {
+			for (const enemy of state.champions) {
+				if (
+					enemy.team !== caster.team &&
+					enemy.deadTimer <= 0 &&
+					dist(caster.pos, enemy.pos) <= (spec.radius ?? 160)
+				) {
+					applyDamage(state, enemy, rawDamage, spec.damageType, caster.id);
+				}
+			}
+			break;
+		}
+	}
+
+	caster.mana -= spec.manaCost;
+	caster.abilityCooldowns[spec.slot] = spec.cooldown;
+	caster.recallRemaining = 0;
+	return true;
+}
+
+export function castSummonerSpell(
+	state: GameState,
+	caster: ChampionState,
+	index: 0 | 1,
+	dir: Vec2,
+	targetId: string | undefined,
+	navGrid: NavGrid,
+): boolean {
+	if (caster.deadTimer > 0 || caster.summonerCooldowns[index] > 0) {
+		return false;
+	}
+	const spellId: SummonerSpellId = caster.summonerSpells[index];
+	const meta = SUMMONER_SPELLS[spellId];
+	const normDir = normalize(dir.x === 0 && dir.y === 0 ? caster.facing : dir);
+
+	switch (spellId) {
+		case "flash": {
+			const target = {
+				x: caster.pos.x + normDir.x * meta.range,
+				y: caster.pos.y + normDir.y * meta.range,
+			};
+			caster.pos = resolveWallCollision(target, caster.radius, navGrid.walls);
+			caster.path = [];
+			break;
+		}
+		case "heal": {
+			const healAmount = 95 + caster.level * 18;
+			applyHeal(caster, healAmount);
+			caster.buffs.push({ kind: "move_speed", remaining: 1.5, value: 90 });
+			let lowestAlly: ChampionState | undefined;
+			for (const ally of state.champions) {
+				if (
+					ally.id === caster.id ||
+					ally.team !== caster.team ||
+					ally.deadTimer > 0
+				) {
+					continue;
+				}
+				if (
+					dist(caster.pos, ally.pos) <= meta.range &&
+					(!lowestAlly || ally.hp < lowestAlly.hp)
+				) {
+					lowestAlly = ally;
+				}
+			}
+			if (lowestAlly) {
+				applyHeal(lowestAlly, healAmount);
+				lowestAlly.buffs.push({
+					kind: "move_speed",
+					remaining: 1.5,
+					value: 90,
+				});
+			}
+			break;
+		}
+		case "ignite": {
+			const enemy =
+				state.champions.find(
+					(c) =>
+						c.id === targetId &&
+						c.team !== caster.team &&
+						c.deadTimer <= 0 &&
+						dist(caster.pos, c.pos) <= meta.range,
+				) ??
+				state.champions.find(
+					(c) =>
+						c.team !== caster.team &&
+						c.deadTimer <= 0 &&
+						dist(caster.pos, c.pos) <= meta.range,
+				);
+			if (!enemy) {
+				return false;
+			}
+			enemy.buffs.push({ kind: "grievous_wounds", remaining: 5, value: 0.5 });
+			applyDamage(state, enemy, 70 + caster.level * 22, "true", caster.id);
+			break;
+		}
+		case "smite": {
+			const minion = state.minions.find(
+				(m) =>
+					m.team !== caster.team &&
+					m.hp > 0 &&
+					dist(caster.pos, m.pos) <= meta.range,
+			);
+			if (!minion) {
+				return false;
+			}
+			minion.hp = Math.max(0, minion.hp - (420 + caster.level * 30));
+			break;
+		}
+	}
+
+	caster.summonerCooldowns[index] = meta.cooldown;
+	return true;
+}

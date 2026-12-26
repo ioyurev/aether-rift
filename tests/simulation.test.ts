@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vitest";
+import {
+	applyHeal,
+	castSummonerSpell,
+	mitigateDamage,
+} from "../src/core/abilities";
+import { CHAMPIONS, getChampionSpec } from "../src/core/champions";
+import {
+	CHAMPION_RADIUS,
+	JUNGLE_ANCHORS,
+	MAP_BUSHES,
+	MAP_SIZE,
+	MAP_WALLS,
+	toClientCoords,
+	toWorldCoords,
+	toWorldDir,
+} from "../src/core/map";
+import {
+	createNavGrid,
+	findPath,
+	isPointWalkable,
+	resolveWallCollision,
+} from "../src/core/navgrid";
+import {
+	createMatchState,
+	SIM_TICK_DT,
+	stepSimulation,
+} from "../src/core/simulation";
+
+describe("3-lane map and 180-degree client rotation", () => {
+	it("rotates Red team coordinates and direction vectors as exact involutions", () => {
+		const sample = { x: 1120, y: 2740 };
+		expect(toWorldCoords(toClientCoords(sample, "blue"), "blue")).toEqual(
+			sample,
+		);
+		expect(toWorldCoords(toClientCoords(sample, "red"), "red")).toEqual(sample);
+		expect(toClientCoords(sample, "red")).toEqual({
+			x: MAP_SIZE - 1120,
+			y: MAP_SIZE - 2740,
+		});
+		expect(toWorldDir({ x: 1, y: -0.5 }, "red")).toEqual({ x: -1, y: 0.5 });
+		expect(MAP_WALLS.length).toBe(12);
+		expect(MAP_BUSHES.length).toBe(10);
+		expect(JUNGLE_ANCHORS.length).toBe(6);
+	});
+
+	it("routes paths around jungle walls via NavGrid A* without clipping obstacles", () => {
+		const grid = createNavGrid(MAP_WALLS);
+		const start = { x: 420, y: 1550 };
+		const goal = { x: 860, y: 1550 };
+		const path = findPath(grid, start, goal);
+		expect(path.length).toBeGreaterThan(1);
+		for (const wp of path) {
+			expect(isPointWalkable(grid, wp, CHAMPION_RADIUS - 2)).toBe(true);
+		}
+		const pushed = resolveWallCollision(
+			{ x: 600, y: 1500 },
+			CHAMPION_RADIUS,
+			MAP_WALLS,
+		);
+		expect(isPointWalkable(grid, pushed, CHAMPION_RADIUS - 1)).toBe(true);
+	});
+});
+
+describe("Combat math, abilities, and static balance invariants", () => {
+	it("enforces hyperbolic armor mitigation and role stat-budget invariants", () => {
+		expect(mitigateDamage(100, 100, "physical")).toBeCloseTo(50, 5);
+		expect(mitigateDamage(100, 100, "true")).toBe(100);
+
+		const thorn = getChampionSpec("thorn");
+		const veyra = getChampionSpec("veyra");
+		expect(thorn.maxHp * (1 + thorn.armor / 100)).toBeGreaterThan(
+			veyra.maxHp * (1 + veyra.armor / 100),
+		);
+		expect(veyra.attackRange).toBeGreaterThan(thorn.attackRange);
+
+		for (const spec of Object.values(CHAMPIONS)) {
+			for (const ab of Object.values(spec.abilities)) {
+				expect(ab.cooldown).toBeGreaterThan(0);
+				expect(ab.manaCost).toBeLessThan(spec.maxMana);
+			}
+		}
+	});
+
+	it("applies Ignite Grievous Wounds (-50% heal) and interrupts Recall on damage", () => {
+		const grid = createNavGrid(MAP_WALLS);
+		const state = createMatchState([
+			{
+				id: "p1",
+				specId: "thorn",
+				team: "blue",
+				role: "top",
+				summonerSpells: ["flash", "ignite"],
+			},
+			{
+				id: "p2",
+				specId: "veyra",
+				team: "red",
+				role: "bot",
+				summonerSpells: ["flash", "heal"],
+			},
+		]);
+		const blue = state.champions[0];
+		const red = state.champions[1];
+		expect(blue).toBeDefined();
+		expect(red).toBeDefined();
+		if (!blue || !red) {
+			return;
+		}
+		blue.pos = { x: 2000, y: 2000 };
+		red.pos = { x: 2150, y: 2000 };
+
+		stepSimulation(
+			state,
+			[{ championId: "p2", recall: true }],
+			SIM_TICK_DT,
+			grid,
+		);
+		expect(red.recallRemaining).toBeGreaterThan(0);
+
+		const ignited = castSummonerSpell(
+			state,
+			blue,
+			1,
+			{ x: 1, y: 0 },
+			"p2",
+			grid,
+		);
+		expect(ignited).toBe(true);
+		expect(red.recallRemaining).toBe(0);
+
+		red.hp = 100;
+		const healed = applyHeal(red, 100);
+		expect(healed).toBeCloseTo(50, 5);
+	});
+});
+
+describe("Minion waves, Wild Rift last-hit, and tower rules", () => {
+	it("spawns waves on all 3 lanes and awards 100% last-hit vs 40% passive gold", () => {
+		const grid = createNavGrid(MAP_WALLS);
+		const state = createMatchState([
+			{ id: "p1", specId: "veyra", team: "blue", role: "bot" },
+			{ id: "p2", specId: "thorn", team: "red", role: "top" },
+		]);
+		const blue = state.champions[0];
+		if (!blue) {
+			return;
+		}
+
+		for (let i = 0; i < 105; i += 1) {
+			stepSimulation(state, [], SIM_TICK_DT, grid);
+		}
+		expect(state.waveIndex).toBeGreaterThanOrEqual(1);
+		expect(state.minions.length).toBeGreaterThanOrEqual(24);
+
+		const enemyMinion = state.minions.find((m) => m.team === "red");
+		expect(enemyMinion).toBeDefined();
+		if (!enemyMinion) {
+			return;
+		}
+
+		enemyMinion.hp = 10;
+		blue.pos = { x: enemyMinion.pos.x - 100, y: enemyMinion.pos.y };
+		const goldBefore = blue.gold;
+		stepSimulation(
+			state,
+			[{ championId: "p1", attackPressed: true, focusPreference: "minion" }],
+			SIM_TICK_DT,
+			grid,
+		);
+		expect(blue.gold - goldBefore).toBeGreaterThanOrEqual(
+			enemyMinion.goldValue,
+		);
+		expect(blue.cs).toBe(1);
+	});
+
+	it("enforces Anti-Backdoor (-75%), escalating tower hits, and Nexus victory", () => {
+		const grid = createNavGrid(MAP_WALLS);
+		const state = createMatchState([
+			{ id: "p1", specId: "thorn", team: "blue", role: "top" },
+			{ id: "p2", specId: "veyra", team: "red", role: "bot" },
+		]);
+		const blue = state.champions[0];
+		const redOuter = state.towers.find(
+			(t) => t.team === "red" && t.lane === "mid" && t.tier === 1,
+		);
+		const redNexus = state.towers.find((t) => t.team === "red" && t.tier === 4);
+		if (!blue || !redOuter || !redNexus) {
+			return;
+		}
+
+		state.time = 200;
+		blue.pos = { x: redOuter.pos.x - 90, y: redOuter.pos.y };
+		const hpBefore = redOuter.hp;
+		stepSimulation(
+			state,
+			[{ championId: "p1", attackPressed: true, focusPreference: "tower" }],
+			SIM_TICK_DT,
+			grid,
+		);
+		const dmgWithoutMinions = hpBefore - redOuter.hp;
+		expect(dmgWithoutMinions).toBeLessThan(blue.ad * 0.3);
+
+		const firstHitHp = blue.hp;
+		for (let i = 0; i < 45; i += 1) {
+			stepSimulation(state, [], SIM_TICK_DT, grid);
+		}
+		expect(blue.hp).toBeLessThan(firstHitHp);
+		expect(redOuter.consecutiveHits).toBeGreaterThanOrEqual(2);
+
+		redNexus.hp = 5;
+		blue.pos = { x: redNexus.pos.x - 90, y: redNexus.pos.y };
+		blue.attackCooldown = 0;
+		blue.hp = blue.maxHp;
+		stepSimulation(
+			state,
+			[{ championId: "p1", attackPressed: true, focusPreference: "tower" }],
+			SIM_TICK_DT,
+			grid,
+		);
+		expect(state.phase).toBe("ended");
+		expect(state.winner).toBe("blue");
+	});
+});
