@@ -14,6 +14,7 @@ interface HudCallbacks {
 	readonly onQuickBuy: (item: ItemSpec) => void;
 	readonly onEmitPing: (kind: SignalKind, text: string) => void;
 	readonly onSurrender: () => void;
+	readonly audioPanel: HTMLElement;
 }
 
 export class MatchHud {
@@ -32,6 +33,7 @@ export class MatchHud {
 	private readonly levelEl: HTMLSpanElement;
 	private readonly scoreboard: HTMLElement;
 	private readonly surrenderBtn: HTMLButtonElement;
+	private readonly audioPanel: HTMLElement;
 	private readonly endModal: HTMLElement;
 	private readonly endTitle: HTMLHeadingElement;
 	private currentQuickItem: ItemSpec | null = null;
@@ -178,6 +180,7 @@ export class MatchHud {
 		this.surrenderBtn.textContent = "Сдаться (с 5:00)";
 		this.surrenderBtn.disabled = true;
 		this.surrenderBtn.addEventListener("click", () => callbacks.onSurrender());
+		this.audioPanel = callbacks.audioPanel;
 
 		this.endModal = document.createElement("section");
 		this.endModal.className = "end-overlay";
@@ -304,7 +307,12 @@ export class MatchHud {
 				row.textContent = `${isAlly ? "Союзники" : "Враги"} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g`;
 				return row;
 			});
-			this.scoreboard.replaceChildren(timeline, ...rows, this.surrenderBtn);
+			this.scoreboard.replaceChildren(
+				timeline,
+				...rows,
+				this.surrenderBtn,
+				this.audioPanel,
+			);
 		}
 
 		if (state.phase === "ended") {

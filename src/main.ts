@@ -44,6 +44,7 @@ import type {
 import { createVisionState, tickVision } from "./core/vision";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { GameAudio } from "./shell/audio";
+import { createAudioSettingsPanel } from "./shell/audio-ui";
 import { MatchHud } from "./shell/hud";
 import { DesktopInputController } from "./shell/input-desktop";
 import { MobileInputController } from "./shell/input-mobile";
@@ -295,6 +296,14 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		},
 	});
 
+	appAudio.setMusicMood("lobby");
+	const soundDetails = createElement("details", "manual-sdp");
+	const soundSummary = createElement(
+		"summary",
+		undefined,
+		"Настройки звука (музыка, джинглы, диктор)",
+	);
+	soundDetails.append(soundSummary, createAudioSettingsPanel(appAudio));
 	shell.append(
 		header,
 		statusCard,
@@ -303,6 +312,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		spellRow,
 		actions,
 		lobby.root,
+		soundDetails,
 		reasonLine,
 		guideSection,
 	);
@@ -316,10 +326,20 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	root.replaceChildren(shell, rotateOverlay);
 }
 
+const appAudio = new GameAudio();
+
 const appRoot = document.getElementById("app");
 if (!appRoot) {
 	throw new Error("Missing #app mount container");
 }
+
+document.addEventListener(
+	"pointerdown",
+	() => {
+		appAudio.unlock();
+	},
+	{ once: true },
+);
 
 function applyItemStats(
 	player: ChampionState,
@@ -506,19 +526,32 @@ function startMatch(
 		onRecallAutoBuy: startRecallAutoBuy,
 	});
 
-	const audio = new GameAudio();
-	audio.unlock();
+	appAudio.unlock();
+	appAudio.setMusicMood("lane");
+	appAudio.playJingle("match_start");
 	let prevFxCount = 0;
-	let prevKillCount = 0;
+	let prevEventCount = 0;
+	let prevAliveEpics = world.monsters.filter(
+		(m) =>
+			m.alive &&
+			m.kind !== "blue_buff" &&
+			m.kind !== "red_buff" &&
+			m.kind !== "scuttler",
+	).length;
+	let lastCombatTime = Number.NEGATIVE_INFINITY;
+	let multiKillCount = 0;
+	let lastKillTime = Number.NEGATIVE_INFINITY;
+	let endJinglePlayed = false;
 
 	let rafId = 0;
 	const hud = new MatchHud({
 		onRecall: () => mobileInput.triggerRecall(),
 		onFullscreen: toggleFullscreen,
 		onToggleMute: () => {
-			audio.unlock();
-			return audio.toggleMute();
+			appAudio.unlock();
+			return appAudio.toggleMute();
 		},
+		audioPanel: createAudioSettingsPanel(appAudio),
 		onRestart: () => {
 			cancelAnimationFrame(rafId);
 			window.removeEventListener("resize", onResize);
@@ -533,8 +566,8 @@ function startMatch(
 			}
 		},
 		onEmitPing: (kind, text) => {
-			audio.unlock();
-			audio.playPing();
+			appAudio.unlock();
+			appAudio.playPing();
 			const targetPos =
 				kind === "objective"
 					? { x: 2780, y: 2780 }
@@ -753,17 +786,71 @@ function startMatch(
 					: `P2P Клиент${rttSuffix}`
 			: "Соло";
 		if (cmd.castSlot || cmd.summonerIndex !== undefined) {
-			audio.unlock();
-			audio.playCast();
+			appAudio.unlock();
+			appAudio.playCast();
+			lastCombatTime = state.time;
 		}
 		if (state.attackFx.length > prevFxCount) {
-			audio.playAttack(player.attackRange <= 140);
+			appAudio.playAttack(player.attackRange <= 140);
+			if (cmd.attackPressed) {
+				lastCombatTime = state.time;
+			}
 		}
 		prevFxCount = state.attackFx.length;
-		const totalKills = state.champions.reduce((s, c) => s + c.kills, 0);
-		if (totalKills > prevKillCount) {
-			audio.playKill();
-			prevKillCount = totalKills;
+
+		while (prevEventCount < state.events.length) {
+			const ev = state.events[prevEventCount];
+			prevEventCount += 1;
+			if (!ev) {
+				continue;
+			}
+			if (ev.kind === "first_blood") {
+				appAudio.playJingle("first_blood");
+				lastCombatTime = state.time;
+			} else if (ev.kind === "kill") {
+				multiKillCount =
+					state.time - lastKillTime <= 10 ? multiKillCount + 1 : 1;
+				lastKillTime = state.time;
+				lastCombatTime = state.time;
+				const killJingle =
+					multiKillCount >= 5
+						? "penta_kill"
+						: multiKillCount === 4
+							? "quadra_kill"
+							: multiKillCount === 3
+								? "triple_kill"
+								: multiKillCount === 2
+									? "double_kill"
+									: null;
+				if (killJingle) {
+					appAudio.playJingle(killJingle);
+				}
+			} else if (ev.kind === "tower_destroyed") {
+				appAudio.playJingle("tower_destroyed");
+				lastCombatTime = state.time;
+			}
+		}
+
+		const aliveEpics = world.monsters.filter(
+			(m) =>
+				m.alive &&
+				m.kind !== "blue_buff" &&
+				m.kind !== "red_buff" &&
+				m.kind !== "scuttler",
+		).length;
+		if (aliveEpics < prevAliveEpics) {
+			appAudio.playJingle("epic_taken");
+			lastCombatTime = state.time;
+		}
+		prevAliveEpics = aliveEpics;
+
+		if (state.phase === "ended" && !endJinglePlayed) {
+			endJinglePlayed = true;
+			appAudio.setMusicMood("off");
+			appAudio.playJingle(state.winner === player.team ? "victory" : "defeat");
+		} else if (state.phase === "playing") {
+			const tense = state.time >= 600 || state.time - lastCombatTime < 6;
+			appAudio.setMusicMood(tense ? "combat" : "lane");
 		}
 		const teamSignals = getActiveTeamSignals(signals, player.team);
 		renderer.render(
