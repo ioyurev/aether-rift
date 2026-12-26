@@ -32,10 +32,14 @@ export class MobileInputController {
 	private readonly levelButtons = new Map<AbilitySlot, HTMLButtonElement>();
 	private readonly summonerButtons: [HTMLButtonElement, HTMLButtonElement];
 	private readonly spellCdLabels = new Map<string, HTMLSpanElement>();
+	private readonly atkBtn: HTMLButtonElement;
+	private readonly minionBtn: HTMLButtonElement;
+	private readonly towerBtn: HTMLButtonElement;
 	private joyPointerId: number | null = null;
 	private joyOrigin: Vec2 = { x: 0, y: 0 };
 	private moveClient: Vec2 = { x: 0, y: 0 };
 	private attackHeld = false;
+	private autoAttackActive = false;
 	private pendingAttackTap = false;
 	private focusMode: FocusMode = "auto";
 	private pendingCast: { slot: AbilitySlot; dir: Vec2 } | null = null;
@@ -74,55 +78,56 @@ export class MobileInputController {
 		this.cancelZone.hidden = true;
 		this.cancelZone.append(createIcon("cancel", 22));
 
-		const atkBtn = this.makeBtn("arc-btn btn-attack", "attack", 30, "Атака");
-		atkBtn.addEventListener("pointerdown", (e) => {
+		this.atkBtn = this.makeBtn("arc-btn btn-attack", "attack", 30, "Атака");
+		this.atkBtn.addEventListener("pointerdown", (e) => {
 			e.stopPropagation();
 			this.focusMode = "auto";
+			this.autoAttackActive = true;
 			this.attackHeld = true;
 			this.pendingAttackTap = true;
 		});
-		atkBtn.addEventListener("pointerup", () => {
+		this.atkBtn.addEventListener("pointerup", () => {
 			this.attackHeld = false;
 		});
-		atkBtn.addEventListener("pointercancel", () => {
+		this.atkBtn.addEventListener("pointercancel", () => {
 			this.attackHeld = false;
 		});
 
-		const minionBtn = this.makeBtn(
+		this.minionBtn = this.makeBtn(
 			"arc-btn btn-focus btn-minion",
 			"minion",
 			18,
 			"Миньон",
 		);
-		minionBtn.addEventListener("pointerdown", (e) => {
+		this.minionBtn.addEventListener("pointerdown", (e) => {
 			e.stopPropagation();
 			this.focusMode = "minion";
+			this.autoAttackActive = true;
 			this.attackHeld = true;
 			this.pendingAttackTap = true;
 		});
-		minionBtn.addEventListener("pointerup", () => {
+		this.minionBtn.addEventListener("pointerup", () => {
 			this.attackHeld = false;
-			this.focusMode = "auto";
 		});
 
-		const towerBtn = this.makeBtn(
+		this.towerBtn = this.makeBtn(
 			"arc-btn btn-focus btn-tower",
 			"tower",
 			18,
 			"Башня",
 		);
-		towerBtn.addEventListener("pointerdown", (e) => {
+		this.towerBtn.addEventListener("pointerdown", (e) => {
 			e.stopPropagation();
 			this.focusMode = "tower";
+			this.autoAttackActive = true;
 			this.attackHeld = true;
 			this.pendingAttackTap = true;
 		});
-		towerBtn.addEventListener("pointerup", () => {
+		this.towerBtn.addEventListener("pointerup", () => {
 			this.attackHeld = false;
-			this.focusMode = "auto";
 		});
 
-		cluster.append(atkBtn, minionBtn, towerBtn);
+		cluster.append(this.atkBtn, this.minionBtn, this.towerBtn);
 
 		for (const slot of ["q", "w", "e", "r"] as const) {
 			const wrap = document.createElement("div");
@@ -247,10 +252,27 @@ export class MobileInputController {
 	}
 
 	triggerRecall(): void {
+		this.autoAttackActive = false;
 		this.pendingRecall = true;
 	}
 
 	sync(player: ChampionState): void {
+		if (player.deadTimer > 0 || player.recallRemaining > 0) {
+			this.autoAttackActive = false;
+		}
+		this.atkBtn.classList.toggle(
+			"is-auto-active",
+			this.autoAttackActive && this.focusMode === "auto",
+		);
+		this.minionBtn.classList.toggle(
+			"is-auto-active",
+			this.autoAttackActive && this.focusMode === "minion",
+		);
+		this.towerBtn.classList.toggle(
+			"is-auto-active",
+			this.autoAttackActive && this.focusMode === "tower",
+		);
+
 		const spec = getChampionSpec(player.specId);
 		for (const slot of ["q", "w", "e", "r"] as const) {
 			const btn = this.abilityButtons.get(slot);
@@ -261,6 +283,7 @@ export class MobileInputController {
 				const rem = player.abilityCooldowns[slot];
 				const unlocked = player.abilityLevels[slot] > 0;
 				const lowMana = player.mana < ab.manaCost;
+				btn.disabled = !unlocked;
 				btn.classList.toggle("is-locked", !unlocked);
 				btn.classList.toggle("is-low-mana", unlocked && lowMana);
 				cd.hidden = rem <= 0.05;
@@ -271,6 +294,9 @@ export class MobileInputController {
 					btn.dataset.bound = "1";
 					btn.addEventListener("pointerdown", (e) => {
 						e.stopPropagation();
+						if (btn.disabled || btn.classList.contains("is-locked")) {
+							return;
+						}
 						btn.setPointerCapture(e.pointerId);
 						this.activeAim = {
 							slot,
@@ -324,8 +350,11 @@ export class MobileInputController {
 			}
 			if (lvl) {
 				const maxRank = slot === "r" ? 3 : 4;
+				const minLevel = slot === "r" ? 5 : 1;
 				lvl.hidden =
-					player.skillPoints <= 0 || player.abilityLevels[slot] >= maxRank;
+					player.skillPoints <= 0 ||
+					player.level < minLevel ||
+					player.abilityLevels[slot] >= maxRank;
 			}
 		}
 
@@ -375,7 +404,7 @@ export class MobileInputController {
 
 		return {
 			moveDir: hasMove ? toWorldDir(this.moveClient, player.team) : undefined,
-			attackPressed: this.attackHeld || attackTap,
+			attackPressed: this.attackHeld || this.autoAttackActive || attackTap,
 			focusPreference: this.focusMode,
 			castSlot: cast?.slot,
 			castDir: cast ? toWorldDir(cast.dir, player.team) : undefined,

@@ -133,6 +133,38 @@ describe("Combat math, abilities, and static balance invariants", () => {
 		const healed = applyHeal(red, 100);
 		expect(healed).toBeCloseTo(50, 5);
 	});
+
+	it("starts with Q unlocked, 0 spare points, and blocks R level-up before level 5", () => {
+		const grid = createNavGrid(MAP_WALLS);
+		const state = createMatchState([
+			{ id: "p1", specId: "thorn", team: "blue", role: "top" },
+		]);
+		const p1 = state.champions[0];
+		expect(p1).toBeDefined();
+		if (!p1) {
+			return;
+		}
+		expect(p1.abilityLevels).toEqual({ q: 1, w: 0, e: 0, r: 0 });
+		expect(p1.skillPoints).toBe(0);
+
+		p1.skillPoints = 1;
+		stepSimulation(
+			state,
+			[{ championId: "p1", levelUpSlot: "r" }],
+			SIM_TICK_DT,
+			grid,
+		);
+		expect(p1.abilityLevels.r).toBe(0);
+
+		p1.level = 5;
+		stepSimulation(
+			state,
+			[{ championId: "p1", levelUpSlot: "r" }],
+			SIM_TICK_DT,
+			grid,
+		);
+		expect(p1.abilityLevels.r).toBe(1);
+	});
 });
 
 describe("Minion waves, Wild Rift last-hit, and tower rules", () => {

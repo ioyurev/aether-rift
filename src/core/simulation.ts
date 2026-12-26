@@ -67,7 +67,7 @@ export function createMatchState(
 			level: 1,
 			xp: 0,
 			gold: 500,
-			skillPoints: 1,
+			skillPoints: 0,
 			abilityLevels: { q: 1, w: 0, e: 0, r: 0 },
 			abilityCooldowns: { q: 0, w: 0, e: 0, r: 0 },
 			summonerSpells: p.summonerSpells ?? [
@@ -568,7 +568,8 @@ export function stepSimulation(
 			if (cmd.levelUpSlot && champ.skillPoints > 0) {
 				const slot = cmd.levelUpSlot;
 				const maxRank = slot === "r" ? 3 : 4;
-				if (champ.abilityLevels[slot] < maxRank) {
+				const minLevel = slot === "r" ? 5 : 1;
+				if (champ.level >= minLevel && champ.abilityLevels[slot] < maxRank) {
 					champ.abilityLevels[slot] += 1;
 					champ.skillPoints -= 1;
 				}
