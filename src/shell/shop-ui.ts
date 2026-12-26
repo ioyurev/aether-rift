@@ -1,0 +1,194 @@
+import type { AdvisorPlan } from "../core/item-advisor";
+import { canBuyItem, getItemSpec, ITEMS, type ItemSpec } from "../core/items";
+import type { ChampionState } from "../core/types";
+import { createIcon } from "./icons";
+
+interface ShopCallbacks {
+	readonly onBuy: (item: ItemSpec) => void;
+	readonly onSell: (itemId: string) => void;
+	readonly onUndo: () => void;
+	readonly onPin: (itemId: string | null) => void;
+	readonly onRecallAutoBuy: (item: ItemSpec) => void;
+}
+
+const CATEGORIES: ReadonlyArray<{
+	readonly id: string;
+	readonly label: string;
+}> = [
+	{ id: "all", label: "Все" },
+	{ id: "boots", label: "Сапоги" },
+	{ id: "ad", label: "Физ" },
+	{ id: "crit", label: "Крит" },
+	{ id: "ap", label: "Магия" },
+	{ id: "tank", label: "Защита" },
+	{ id: "support", label: "Саппорт" },
+];
+
+export class ShopOverlay {
+	readonly root: HTMLElement;
+	private readonly advisorRow: HTMLDivElement;
+	private readonly grid: HTMLDivElement;
+	private readonly ownedRow: HTMLDivElement;
+	private readonly undoBtn: HTMLButtonElement;
+	private activeCategory = "all";
+	private readonly callbacks: ShopCallbacks;
+
+	constructor(callbacks: ShopCallbacks) {
+		this.callbacks = callbacks;
+		this.root = document.createElement("section");
+		this.root.className = "shop-overlay";
+		this.root.hidden = true;
+
+		const header = document.createElement("div");
+		header.className = "shop-header";
+		const title = document.createElement("strong");
+		title.textContent = "Магазин (18 предметов)";
+		this.undoBtn = document.createElement("button");
+		this.undoBtn.type = "button";
+		this.undoBtn.className = "btn btn-sm";
+		this.undoBtn.textContent = "Отменить";
+		this.undoBtn.addEventListener("click", () => callbacks.onUndo());
+		const closeBtn = document.createElement("button");
+		closeBtn.type = "button";
+		closeBtn.className = "btn btn-sm";
+		closeBtn.textContent = "Закрыть";
+		closeBtn.addEventListener("click", () => {
+			this.root.hidden = true;
+		});
+		header.append(title, this.undoBtn, closeBtn);
+
+		this.advisorRow = document.createElement("div");
+		this.advisorRow.className = "advisor-row";
+
+		const tabs = document.createElement("div");
+		tabs.className = "shop-tabs";
+		for (const cat of CATEGORIES) {
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.className = "shop-tab";
+			btn.textContent = cat.label;
+			btn.dataset.cat = cat.id;
+			btn.addEventListener("click", () => {
+				this.activeCategory = cat.id;
+				for (const node of tabs.querySelectorAll(".shop-tab")) {
+					node.classList.toggle(
+						"is-active",
+						(node as HTMLButtonElement).dataset.cat === cat.id,
+					);
+				}
+			});
+			if (cat.id === "all") {
+				btn.classList.add("is-active");
+			}
+			tabs.append(btn);
+		}
+
+		this.grid = document.createElement("div");
+		this.grid.className = "shop-grid";
+		this.ownedRow = document.createElement("div");
+		this.ownedRow.className = "shop-owned";
+
+		this.root.append(header, this.advisorRow, tabs, this.grid, this.ownedRow);
+	}
+
+	toggle(): void {
+		this.root.hidden = !this.root.hidden;
+	}
+
+	update(
+		player: ChampionState,
+		ownedIds: readonly string[],
+		advice: AdvisorPlan,
+		onFountain: boolean,
+		canUndo: boolean,
+		pinnedId: string | null,
+	): void {
+		if (this.root.hidden) {
+			return;
+		}
+		this.undoBtn.disabled = !canUndo || !onFountain;
+
+		const phaseLabels = { now: "Сейчас", next: "Далее", late: "Лейт" } as const;
+		const adviceNodes = advice.plan.map((rec) => {
+			const card = document.createElement("div");
+			card.className = rec.isCounter ? "adv-card is-counter" : "adv-card";
+			const tag = document.createElement("span");
+			tag.className = "adv-tag";
+			tag.textContent = `${phaseLabels[rec.phaseTag]} · ${rec.item.cost}g`;
+			const name = document.createElement("strong");
+			name.textContent = rec.item.name;
+			const reason = document.createElement("span");
+			reason.className = "adv-reason";
+			reason.textContent = rec.reason;
+
+			const actions = document.createElement("div");
+			actions.className = "adv-actions";
+			const buyable = canBuyItem(ownedIds, player.gold, rec.item);
+			const buyBtn = document.createElement("button");
+			buyBtn.type = "button";
+			buyBtn.className = "btn btn-sm btn-primary";
+			if (onFountain) {
+				buyBtn.textContent = "Купить";
+				buyBtn.disabled = !buyable;
+				buyBtn.addEventListener("click", () => this.callbacks.onBuy(rec.item));
+			} else {
+				buyBtn.textContent = "B+купить";
+				buyBtn.disabled = !buyable;
+				buyBtn.addEventListener("click", () =>
+					this.callbacks.onRecallAutoBuy(rec.item),
+				);
+			}
+
+			const pinBtn = document.createElement("button");
+			pinBtn.type = "button";
+			pinBtn.className = "btn btn-sm";
+			pinBtn.setAttribute("aria-label", "Закрепить");
+			pinBtn.append(createIcon("pin", 14));
+			pinBtn.classList.toggle("is-active", pinnedId === rec.item.id);
+			pinBtn.addEventListener("click", () => {
+				this.callbacks.onPin(pinnedId === rec.item.id ? null : rec.item.id);
+			});
+			actions.append(buyBtn, pinBtn);
+			card.append(tag, name, reason, actions);
+			return card;
+		});
+		this.advisorRow.replaceChildren(...adviceNodes);
+
+		const list =
+			this.activeCategory === "all"
+				? ITEMS
+				: ITEMS.filter((item) => item.category === this.activeCategory);
+		const itemNodes = list.map((item) => {
+			const owned = ownedIds.includes(item.id);
+			const buyable = onFountain && canBuyItem(ownedIds, player.gold, item);
+			const cell = document.createElement("button");
+			cell.type = "button";
+			cell.className = owned
+				? "shop-item is-owned"
+				: buyable
+					? "shop-item is-ready"
+					: "shop-item";
+			cell.disabled = !buyable;
+			const nm = document.createElement("strong");
+			nm.textContent = item.name;
+			const meta = document.createElement("span");
+			meta.textContent = `${item.cost}g · ${item.passiveText}`;
+			cell.append(nm, meta);
+			cell.addEventListener("click", () => this.callbacks.onBuy(item));
+			return cell;
+		});
+		this.grid.replaceChildren(...itemNodes);
+
+		const ownedNodes = ownedIds.map((id) => {
+			const item = getItemSpec(id);
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "owned-pill";
+			b.disabled = !onFountain;
+			b.textContent = `${item.name} (продать ${Math.round(item.cost * 0.7)}g)`;
+			b.addEventListener("click", () => this.callbacks.onSell(id));
+			return b;
+		});
+		this.ownedRow.replaceChildren(...ownedNodes);
+	}
+}

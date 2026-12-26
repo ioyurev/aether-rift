@@ -29,3 +29,4 @@ Run from repository root:
 - Keep `base: "./"` in `vite.config.ts` so static assets resolve identically on GitHub Pages subpath deployments and local preview.
 - Keep `touch-action: none` on the arena surface and maintain `>= 44x44 px` hit targets on mobile controls.
 - Never commit secrets, personal tokens, or external backend credentials; the project ships as 100% static client code.
+- Authorized autonomous deploy: after all verification checks pass and a local commit is created on `main`, pushing to `origin main` (`GCM_INTERACTIVE=never`, `GIT_TERMINAL_PROMPT=0`) is permitted for this repository.

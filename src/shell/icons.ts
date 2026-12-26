@@ -18,6 +18,10 @@ const ICON_PATHS: Readonly<Record<string, string>> = {
 	cancel: "M6 6l12 12M18 6L6 18",
 	tab: "M4 6h16M4 12h16M4 18h10",
 	plus: "M12 5v14M5 12h14",
+	shop: "M4 7h16l-1.5 11h-13L4 7zM9 7V5a3 3 0 0 1 6 0v2",
+	pin: "M12 3l3 6 4 1-3 3 1 5-5-3-5 3 1-5-3-3 4-1 3-6z",
+	ping: "M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l6-6",
+	chat: "M4 5h16v11H8l-4 3V5z",
 };
 
 export function createIcon(name: string, size = 22): SVGSVGElement {

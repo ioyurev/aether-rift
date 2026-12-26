@@ -1,31 +1,46 @@
 import "./styles.css";
 import { computeBotCommands, createBotMemory } from "./core/bots";
+import { CHAMPIONS, getChampionSpec } from "./core/champions";
+import { AdvisorSession, type EnemySummary } from "./core/item-advisor";
+import { canBuyItem, getItemSpec, type ItemSpec } from "./core/items";
 import {
 	createWorldState,
 	damageMonster,
 	hitPlant,
 	stepWorld,
 } from "./core/jungle";
-import { dist, MAP_WALLS } from "./core/map";
+import { dist, FOUNTAINS, MAP_WALLS } from "./core/map";
 import { createNavGrid } from "./core/navgrid";
 import {
 	createSignalBus,
+	emitSignal,
 	getActiveTeamSignals,
 	getTeamChat,
 	tickSignals,
 } from "./core/pings";
 import {
+	CHAMPION_DEFAULT_KEYSTONE,
+	KEYSTONES,
+	type KeystoneId,
+} from "./core/runes";
+import {
 	createMatchState,
 	SIM_TICK_DT,
 	stepSimulation,
 } from "./core/simulation";
-import type { PlayerCommand, Team } from "./core/types";
+import type {
+	ChampionState,
+	PlayerCommand,
+	SummonerSpellId,
+	Team,
+} from "./core/types";
 import { createVisionState, tickVision } from "./core/vision";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { MatchHud } from "./shell/hud";
 import { DesktopInputController } from "./shell/input-desktop";
 import { MobileInputController } from "./shell/input-mobile";
 import { ArenaRenderer } from "./shell/renderer";
+import { ShopOverlay } from "./shell/shop-ui";
 
 function createElement<K extends keyof HTMLElementTagNameMap>(
 	tag: K,
@@ -61,25 +76,80 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 
 	let selectedSpec = "thorn";
 	let selectedTeam: Team = "blue";
+	let selectedKeystone: KeystoneId =
+		CHAMPION_DEFAULT_KEYSTONE.thorn ?? "sustained";
+	let selectedSpell2: SummonerSpellId = "heal";
 
 	const specRow = createElement("div", "picker-row");
-	const btnThorn = createElement("button", "btn btn-primary", "Торн (Топ)");
-	const btnVeyra = createElement("button", "btn", "Вейра (Бот)");
-	btnThorn.type = "button";
-	btnVeyra.type = "button";
-	const syncSpec = (): void => {
-		btnThorn.classList.toggle("btn-primary", selectedSpec === "thorn");
-		btnVeyra.classList.toggle("btn-primary", selectedSpec === "veyra");
+	const roleNames: Readonly<Record<string, string>> = {
+		top: "Топ",
+		jungle: "Лес",
+		mid: "Мид",
+		bot: "Бот",
+		support: "Саппорт",
 	};
-	btnThorn.addEventListener("click", () => {
-		selectedSpec = "thorn";
-		syncSpec();
+	const specButtons = Object.values(CHAMPIONS).map((ch) => {
+		const b = createElement(
+			"button",
+			"btn btn-sm",
+			`${ch.name} (${roleNames[ch.role] ?? ch.role})`,
+		);
+		b.type = "button";
+		b.addEventListener("click", () => {
+			selectedSpec = ch.id;
+			selectedKeystone = CHAMPION_DEFAULT_KEYSTONE[ch.id] ?? "sustained";
+			selectedSpell2 = ch.role === "jungle" ? "smite" : "heal";
+			syncPickers();
+		});
+		specRow.append(b);
+		return { id: ch.id, btn: b };
 	});
-	btnVeyra.addEventListener("click", () => {
-		selectedSpec = "veyra";
-		syncSpec();
+
+	const runeRow = createElement("div", "picker-row");
+	const runeButtons = Object.values(KEYSTONES).map((ks) => {
+		const b = createElement("button", "btn btn-sm", ks.name);
+		b.type = "button";
+		b.title = ks.triggerEffect;
+		b.addEventListener("click", () => {
+			selectedKeystone = ks.id;
+			syncPickers();
+		});
+		runeRow.append(b);
+		return { id: ks.id, btn: b };
 	});
-	specRow.append(btnThorn, btnVeyra);
+
+	const spellRow = createElement("div", "picker-row");
+	const spellChoices: ReadonlyArray<{
+		readonly id: SummonerSpellId;
+		readonly label: string;
+	}> = [
+		{ id: "heal", label: "Лечение" },
+		{ id: "smite", label: "Кара" },
+		{ id: "ignite", label: "Поджог" },
+	];
+	const spellButtons = spellChoices.map((sc) => {
+		const b = createElement("button", "btn btn-sm", sc.label);
+		b.type = "button";
+		b.addEventListener("click", () => {
+			selectedSpell2 = sc.id;
+			syncPickers();
+		});
+		spellRow.append(b);
+		return { id: sc.id, btn: b };
+	});
+
+	const syncPickers = (): void => {
+		for (const x of specButtons) {
+			x.btn.classList.toggle("btn-primary", x.id === selectedSpec);
+		}
+		for (const x of runeButtons) {
+			x.btn.classList.toggle("btn-primary", x.id === selectedKeystone);
+		}
+		for (const x of spellButtons) {
+			x.btn.classList.toggle("btn-primary", x.id === selectedSpell2);
+		}
+	};
+	syncPickers();
 
 	const teamRow = createElement("div", "picker-row");
 	const btnBlue = createElement(
@@ -112,7 +182,14 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	enterBtn.type = "button";
 	enterBtn.title = strings.enterMatchReason;
 	enterBtn.addEventListener("click", () => {
-		startMatch(root, strings, selectedSpec, selectedTeam);
+		startMatch(
+			root,
+			strings,
+			selectedSpec,
+			selectedTeam,
+			selectedKeystone,
+			selectedSpell2,
+		);
 	});
 
 	const fullscreenBtn = createElement("button", "btn", strings.fullscreenEnter);
@@ -181,6 +258,8 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		header,
 		statusCard,
 		specRow,
+		runeRow,
+		spellRow,
 		teamRow,
 		actions,
 		reasonLine,
@@ -201,11 +280,53 @@ if (!appRoot) {
 	throw new Error("Missing #app mount container");
 }
 
+function applyItemStats(
+	player: ChampionState,
+	item: ItemSpec,
+	sign: 1 | -1,
+): void {
+	player.ad += (item.stats.ad ?? 0) * sign;
+	player.ap += (item.stats.ap ?? 0) * sign;
+	player.maxHp += (item.stats.hp ?? 0) * sign;
+	player.hp = Math.max(
+		1,
+		Math.min(player.maxHp, player.hp + (item.stats.hp ?? 0) * sign),
+	);
+	player.maxMana += (item.stats.mana ?? 0) * sign;
+	player.mana = Math.max(
+		0,
+		Math.min(player.maxMana, player.mana + (item.stats.mana ?? 0) * sign),
+	);
+	player.armor += (item.stats.armor ?? 0) * sign;
+	player.mr += (item.stats.mr ?? 0) * sign;
+	player.moveSpeed += (item.stats.moveSpeed ?? 0) * sign;
+}
+
+function buildEnemyList(enemies: readonly ChampionState[]): EnemySummary[] {
+	return enemies.map((e) => {
+		const isTank = e.specId === "thorn" || e.specId === "bastion";
+		const isAp = e.specId === "solaris";
+		return {
+			specId: e.specId,
+			level: e.level,
+			kills: e.kills,
+			physicalThreat: isAp ? 0.2 : 0.85,
+			magicThreat: isAp ? 0.95 : 0.2,
+			tankiness: isTank ? 0.85 : 0.25,
+			healThreat: e.specId === "thorn" ? 0.7 : 0.2,
+			ccThreat: e.specId === "bastion" ? 0.9 : 0.4,
+			lateScaling: e.specId === "veyra" || e.specId === "solaris" ? 0.9 : 0.45,
+		};
+	});
+}
+
 function startMatch(
 	root: HTMLElement,
 	strings: Readonly<UiStrings>,
 	specId: string,
 	team: Team,
+	_keystone: KeystoneId,
+	spell2: SummonerSpellId,
 ): void {
 	const enemyTeam: Team = team === "blue" ? "red" : "blue";
 	const enemySpec = specId === "thorn" ? "veyra" : "thorn";
@@ -214,13 +335,25 @@ function startMatch(
 	const world = createWorldState();
 	const signals = createSignalBus();
 	const botMemory = createBotMemory();
+	const advisor = new AdvisorSession(8);
+	const ownedIds: string[] = [];
+	let lastBoughtId: string | null = null;
+	let pinnedId: string | null = null;
+	let autoBuyItem: ItemSpec | null = null;
+
 	const roster = ["thorn", "kaelin", "solaris", "veyra", "bastion"] as const;
 	const roles = ["top", "jungle", "mid", "bot", "support"] as const;
-	const playerRole: (typeof roles)[number] = specId === "thorn" ? "top" : "bot";
+	const playerRole: (typeof roles)[number] = getChampionSpec(specId).role;
 	const allySpecs = roster.filter((id) => id !== specId);
 	const allyRoles = roles.filter((r) => r !== playerRole);
 	const participants = [
-		{ id: "player", specId, team, role: playerRole },
+		{
+			id: "player",
+			specId,
+			team,
+			role: playerRole,
+			summonerSpells: ["flash", spell2] as [SummonerSpellId, SummonerSpellId],
+		},
 		...allySpecs.map((id, i) => ({
 			id: `ally_${i}`,
 			specId: id,
@@ -255,16 +388,107 @@ function startMatch(
 		}
 	};
 
+	const isOnFountain = (): boolean =>
+		dist(player.pos, FOUNTAINS[player.team].pos) <=
+		FOUNTAINS[player.team].radius + 60;
+
+	const buyItem = (item: ItemSpec): void => {
+		if (!isOnFountain() || !canBuyItem(ownedIds, player.gold, item)) {
+			return;
+		}
+		player.gold -= item.cost;
+		ownedIds.push(item.id);
+		lastBoughtId = item.id;
+		applyItemStats(player, item, 1);
+	};
+
+	const sellItem = (itemId: string): void => {
+		if (!isOnFountain()) {
+			return;
+		}
+		const idx = ownedIds.indexOf(itemId);
+		if (idx < 0) {
+			return;
+		}
+		const item = getItemSpec(itemId);
+		ownedIds.splice(idx, 1);
+		player.gold += Math.round(item.cost * 0.7);
+		applyItemStats(player, item, -1);
+		if (lastBoughtId === itemId) {
+			lastBoughtId = null;
+		}
+	};
+
+	const undoBuy = (): void => {
+		if (!isOnFountain() || !lastBoughtId) {
+			return;
+		}
+		const idx = ownedIds.indexOf(lastBoughtId);
+		if (idx < 0) {
+			return;
+		}
+		const item = getItemSpec(lastBoughtId);
+		ownedIds.splice(idx, 1);
+		player.gold += item.cost;
+		applyItemStats(player, item, -1);
+		lastBoughtId = null;
+	};
+
+	const startRecallAutoBuy = (item: ItemSpec): void => {
+		autoBuyItem = item;
+		mobileInput.triggerRecall();
+	};
+
+	const shop = new ShopOverlay({
+		onBuy: buyItem,
+		onSell: sellItem,
+		onUndo: undoBuy,
+		onPin: (id) => {
+			pinnedId = id;
+			if (id) {
+				advisor.pinItem(id);
+			} else {
+				advisor.clearPin();
+			}
+		},
+		onRecallAutoBuy: startRecallAutoBuy,
+	});
+
 	let rafId = 0;
-	const hud = new MatchHud(
-		() => mobileInput.triggerRecall(),
-		toggleFullscreen,
-		() => {
+	const hud = new MatchHud({
+		onRecall: () => mobileInput.triggerRecall(),
+		onFullscreen: toggleFullscreen,
+		onRestart: () => {
 			cancelAnimationFrame(rafId);
 			window.removeEventListener("resize", onResize);
 			mountShell(root, strings);
 		},
-	);
+		onToggleShop: () => shop.toggle(),
+		onQuickBuy: (item) => {
+			if (isOnFountain()) {
+				buyItem(item);
+			} else {
+				startRecallAutoBuy(item);
+			}
+		},
+		onEmitPing: (kind, text) => {
+			const targetPos =
+				kind === "objective"
+					? { x: 2780, y: 2780 }
+					: { x: player.pos.x, y: player.pos.y };
+			emitSignal(
+				signals,
+				player.team,
+				player.id,
+				getChampionSpec(player.specId).name,
+				kind,
+				targetPos,
+				text,
+				state.time,
+				false,
+			);
+		},
+	});
 	const desktopInput = new DesktopInputController(renderer, () =>
 		hud.toggleScoreboard(),
 	);
@@ -274,7 +498,13 @@ function startMatch(
 		createElement("p", undefined, strings.rotateHint),
 	);
 
-	arenaRoot.append(canvas, hud.root, mobileInput.root, rotateOverlay);
+	arenaRoot.append(
+		canvas,
+		hud.root,
+		mobileInput.root,
+		shop.root,
+		rotateOverlay,
+	);
 	root.replaceChildren(arenaRoot);
 
 	const onResize = (): void => renderer.resize();
@@ -352,6 +582,24 @@ function startMatch(
 			tickSignals(signals, SIM_TICK_DT);
 			acc -= SIM_TICK_DT;
 		}
+		const onFountainNow = isOnFountain();
+		if (
+			onFountainNow &&
+			autoBuyItem &&
+			canBuyItem(ownedIds, player.gold, autoBuyItem)
+		) {
+			buyItem(autoBuyItem);
+			autoBuyItem = null;
+		}
+		const enemyChamps = state.champions.filter((c) => c.team !== player.team);
+		const advice = advisor.resolve({
+			champion: player,
+			ownedIds,
+			matchTime: state.time,
+			recentPhysicalDamageTaken: 240,
+			recentMagicDamageTaken: 160,
+			enemies: buildEnemyList(enemyChamps),
+		});
 		const teamSignals = getActiveTeamSignals(signals, player.team);
 		renderer.render(
 			state,
@@ -363,7 +611,22 @@ function startMatch(
 			Boolean(cmd.attackPressed),
 			dt,
 		);
-		hud.update(state, player, getTeamChat(signals, player.team));
+		hud.update(
+			state,
+			player,
+			getTeamChat(signals, player.team),
+			ownedIds,
+			advice,
+			onFountainNow,
+		);
+		shop.update(
+			player,
+			ownedIds,
+			advice,
+			onFountainNow,
+			lastBoughtId !== null,
+			pinnedId,
+		);
 		rafId = requestAnimationFrame(frame);
 	};
 	rafId = requestAnimationFrame(frame);

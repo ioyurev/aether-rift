@@ -1,10 +1,23 @@
-import type { TeamSignal } from "../core/pings";
+import type { AdvisorPlan } from "../core/item-advisor";
+import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
+import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
 import { createIcon } from "./icons";
+
+interface HudCallbacks {
+	readonly onRecall: () => void;
+	readonly onFullscreen: () => void;
+	readonly onRestart: () => void;
+	readonly onToggleShop: () => void;
+	readonly onQuickBuy: (item: ItemSpec) => void;
+	readonly onEmitPing: (kind: SignalKind, text: string) => void;
+}
 
 export class MatchHud {
 	readonly root: HTMLDivElement;
 	private readonly chatFeed: HTMLDivElement;
+	private readonly quickBuyBtn: HTMLButtonElement;
+	private readonly invRow: HTMLDivElement;
 	private readonly scoreEl: HTMLSpanElement;
 	private readonly timeEl: HTMLSpanElement;
 	private readonly kdaEl: HTMLSpanElement;
@@ -16,12 +29,9 @@ export class MatchHud {
 	private readonly scoreboard: HTMLElement;
 	private readonly endModal: HTMLElement;
 	private readonly endTitle: HTMLHeadingElement;
+	private currentQuickItem: ItemSpec | null = null;
 
-	constructor(
-		onRecall: () => void,
-		onFullscreen: () => void,
-		onRestart: () => void,
-	) {
+	constructor(callbacks: HudCallbacks) {
 		this.root = document.createElement("div");
 		this.root.className = "match-hud";
 
@@ -36,7 +46,11 @@ export class MatchHud {
 		const tabBtn = this.makeTopBtn("tab", "Сводка", () =>
 			this.toggleScoreboard(),
 		);
-		const fsBtn = this.makeTopBtn("fullscreen", "На весь экран", onFullscreen);
+		const fsBtn = this.makeTopBtn(
+			"fullscreen",
+			"На весь экран",
+			callbacks.onFullscreen,
+		);
 		top.append(
 			this.scoreEl,
 			this.timeEl,
@@ -73,9 +87,73 @@ export class MatchHud {
 		recallBtn.append(createIcon("recall", 18));
 		recallBtn.addEventListener("pointerdown", (e) => {
 			e.stopPropagation();
-			onRecall();
+			callbacks.onRecall();
 		});
+		this.invRow = document.createElement("div");
+		this.invRow.className = "inv-row";
+		bars.append(this.invRow);
 		bottom.append(this.levelEl, bars, recallBtn);
+
+		const shopBar = document.createElement("div");
+		shopBar.className = "shop-bar";
+		const shopBtn = document.createElement("button");
+		shopBtn.type = "button";
+		shopBtn.className = "hud-chip-btn";
+		shopBtn.append(createIcon("shop", 15), document.createTextNode(" Магазин"));
+		shopBtn.addEventListener("click", callbacks.onToggleShop);
+
+		this.quickBuyBtn = document.createElement("button");
+		this.quickBuyBtn.type = "button";
+		this.quickBuyBtn.className = "hud-chip-btn quick-buy-btn";
+		this.quickBuyBtn.disabled = true;
+		this.quickBuyBtn.addEventListener("click", () => {
+			if (this.currentQuickItem) {
+				callbacks.onQuickBuy(this.currentQuickItem);
+			}
+		});
+		shopBar.append(shopBtn, this.quickBuyBtn);
+
+		const commBar = document.createElement("div");
+		commBar.className = "comm-bar";
+		const phraseMenu = document.createElement("div");
+		phraseMenu.className = "phrase-menu";
+		phraseMenu.hidden = true;
+		for (const p of QUICK_PHRASES) {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "phrase-btn";
+			b.textContent = p.label;
+			b.addEventListener("click", () => {
+				callbacks.onEmitPing(p.kind, p.text);
+				phraseMenu.hidden = true;
+			});
+			phraseMenu.append(b);
+		}
+		const pingSpecs: ReadonlyArray<{
+			readonly kind: SignalKind;
+			readonly label: string;
+			readonly text: string;
+		}> = [
+			{ kind: "engage", label: "Атака", text: "В атаку!" },
+			{ kind: "danger", label: "Опасно", text: "Опасность!" },
+			{ kind: "on_my_way", label: "В пути", text: "В пути!" },
+		];
+		for (const ps of pingSpecs) {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "hud-chip-btn";
+			b.append(createIcon("ping", 14), document.createTextNode(` ${ps.label}`));
+			b.addEventListener("click", () => callbacks.onEmitPing(ps.kind, ps.text));
+			commBar.append(b);
+		}
+		const chatBtn = document.createElement("button");
+		chatBtn.type = "button";
+		chatBtn.className = "hud-chip-btn";
+		chatBtn.append(createIcon("chat", 14), document.createTextNode(" Фразы"));
+		chatBtn.addEventListener("click", () => {
+			phraseMenu.hidden = !phraseMenu.hidden;
+		});
+		commBar.append(chatBtn, phraseMenu);
 
 		this.scoreboard = document.createElement("section");
 		this.scoreboard.className = "scoreboard-overlay";
@@ -89,7 +167,7 @@ export class MatchHud {
 		restartBtn.type = "button";
 		restartBtn.className = "btn btn-primary";
 		restartBtn.textContent = "Сыграть снова";
-		restartBtn.addEventListener("click", onRestart);
+		restartBtn.addEventListener("click", callbacks.onRestart);
 		this.endModal.append(this.endTitle, restartBtn);
 
 		this.chatFeed = document.createElement("div");
@@ -97,6 +175,8 @@ export class MatchHud {
 		this.root.append(
 			top,
 			bottom,
+			shopBar,
+			commBar,
 			this.chatFeed,
 			this.scoreboard,
 			this.endModal,
@@ -125,7 +205,29 @@ export class MatchHud {
 		state: GameState,
 		player: ChampionState,
 		chat: readonly TeamSignal[],
+		ownedIds: readonly string[],
+		advice: AdvisorPlan,
+		onFountain: boolean,
 	): void {
+		this.currentQuickItem = advice.now?.item ?? null;
+		if (advice.now) {
+			const canAfford = canBuyItem(ownedIds, player.gold, advice.now.item);
+			this.quickBuyBtn.disabled = !canAfford;
+			const mode = onFountain ? "Купить" : "B+купить";
+			const tag = advice.now.isCounter ? " [Контр]" : "";
+			this.quickBuyBtn.textContent = `${mode}: ${advice.now.item.name} (${advice.now.item.cost}g)${tag}`;
+		} else {
+			this.quickBuyBtn.disabled = true;
+			this.quickBuyBtn.textContent = "Слоты заполнены";
+		}
+		const invNodes = Array.from({ length: 6 }, (_, i) => {
+			const slot = document.createElement("span");
+			const id = ownedIds[i];
+			slot.className = id ? "inv-slot is-filled" : "inv-slot";
+			slot.textContent = id ? getItemSpec(id).name.slice(0, 2) : "·";
+			return slot;
+		});
+		this.invRow.replaceChildren(...invNodes);
 		const chatNodes = chat.slice(-4).map((msg) => {
 			const line = document.createElement("div");
 			line.className = msg.isBot
