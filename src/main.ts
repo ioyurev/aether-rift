@@ -243,6 +243,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 
 	let remoteInput: ClientInputPacket | null = null;
 	let netCloseReason: string | null = null;
+	let netRttMs: number | null = null;
 	let activeLink: P2pLink | null = null;
 	let onClientSnapshot: ((buf: ArrayBuffer) => void) | null = null;
 
@@ -250,6 +251,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		onConnected: (link) => {
 			activeLink = link;
 			netCloseReason = null;
+			netRttMs = null;
 			const assignedTeam: Team = link.role === "host" ? "blue" : "red";
 			startMatch(
 				root,
@@ -269,6 +271,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 						onClientSnapshot = cb;
 					},
 					getCloseReason: () => netCloseReason,
+					getRttMs: () => netRttMs,
 				},
 			);
 		},
@@ -286,6 +289,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		onClosed: (reason) => {
 			netCloseReason = reason;
 			remoteInput = null;
+		},
+		onRtt: (ms) => {
+			netRttMs = ms;
 		},
 	});
 
@@ -362,6 +368,7 @@ interface P2pRuntime {
 		cb: ((buf: ArrayBuffer) => void) | null,
 	) => void;
 	readonly getCloseReason: () => string | null;
+	readonly getRttMs: () => number | null;
 }
 
 function startMatch(
@@ -543,6 +550,10 @@ function startMatch(
 				state.time,
 				false,
 			);
+		},
+		onSurrender: () => {
+			state.phase = "ended";
+			state.winner = enemyTeam;
 		},
 	});
 	const desktopInput = new DesktopInputController(renderer, () =>
@@ -732,12 +743,14 @@ function startMatch(
 				p2p.link.send(encodeSnapshotForTeam(state, vision, enemyTeam));
 			}
 		}
+		const rtt = p2p?.getRttMs();
+		const rttSuffix = rtt !== null && rtt !== undefined ? ` · ${rtt} мс` : "";
 		const netLabel = p2p
 			? p2p.getCloseReason()
 				? "Офлайн"
 				: p2p.link.role === "host"
-					? "P2P Хост"
-					: "P2P Клиент"
+					? `P2P Хост${rttSuffix}`
+					: `P2P Клиент${rttSuffix}`
 			: "Соло";
 		if (cmd.castSlot || cmd.summonerIndex !== undefined) {
 			audio.unlock();

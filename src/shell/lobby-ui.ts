@@ -1,9 +1,20 @@
 import { ManualP2pConnector, type P2pLink } from "./p2p-manual";
+import { TrysteroRoomConnector } from "./p2p-trystero";
 
 interface LobbyCallbacks {
 	readonly onConnected: (link: P2pLink) => void;
 	readonly onMessage: (buf: ArrayBuffer) => void;
 	readonly onClosed: (reason: string) => void;
+	readonly onRtt?: (ms: number) => void;
+}
+
+function generateRoomCode(): string {
+	const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // pragma: allowlist secret
+	let code = "";
+	for (let i = 0; i < 6; i += 1) {
+		code += chars[Math.floor(Math.random() * chars.length)] ?? "A";
+	}
+	return code;
 }
 
 export class P2pLobbyPanel {
@@ -12,18 +23,50 @@ export class P2pLobbyPanel {
 	private readonly outBox: HTMLTextAreaElement;
 	private readonly inBox: HTMLTextAreaElement;
 	private readonly connector = new ManualP2pConnector();
+	private readonly trystero = new TrysteroRoomConnector();
 
 	constructor(callbacks: LobbyCallbacks) {
 		this.root = document.createElement("section");
 		this.root.className = "lobby-card";
 
 		const heading = document.createElement("h2");
-		heading.textContent = "P2P-подключение (ручной SDP-резерв)";
+		heading.textContent = "Сетевая игра P2P без сервера";
+
+		const roomRow = document.createElement("div");
+		roomRow.className = "picker-row";
+		const roomInput = document.createElement("input");
+		roomInput.type = "text";
+		roomInput.className = "room-input";
+		roomInput.placeholder = "Код комнаты (напр. A7K9PQ)";
+		roomInput.maxLength = 12;
+		const urlRoom = new URLSearchParams(window.location.search).get("room");
+		if (urlRoom) {
+			roomInput.value = urlRoom.toUpperCase();
+		}
+
+		const createRoomBtn = document.createElement("button");
+		createRoomBtn.type = "button";
+		createRoomBtn.className = "btn btn-sm btn-primary";
+		createRoomBtn.textContent = "Создать комнату";
+
+		const joinRoomBtn = document.createElement("button");
+		joinRoomBtn.type = "button";
+		joinRoomBtn.className = "btn btn-sm";
+		joinRoomBtn.textContent = "Войти по коду";
+
+		roomRow.append(roomInput, createRoomBtn, joinRoomBtn);
+
+		const manualDetails = document.createElement("details");
+		manualDetails.className = "manual-sdp";
+		const manualSummary = document.createElement("summary");
+		manualSummary.textContent =
+			"Резервный ручной обмен SDP-кодом (если релеи недоступны)";
+		manualDetails.append(manualSummary);
 
 		this.statusEl = document.createElement("p");
 		this.statusEl.className = "hint-line";
 		this.statusEl.textContent =
-			"Для игры вдвоём без сервера: создайте offer-код и обменяйтесь answer-кодом.";
+			"Создайте комнату и отправьте ссылку другу, или используйте ручной SDP-резерв ниже.";
 
 		const row = document.createElement("div");
 		row.className = "picker-row";
@@ -131,6 +174,34 @@ export class P2pLobbyPanel {
 			});
 		});
 
-		this.root.append(heading, row, this.outBox, this.inBox, this.statusEl);
+		createRoomBtn.addEventListener("click", () => {
+			const code = roomInput.value.trim().toUpperCase() || generateRoomCode();
+			roomInput.value = code;
+			const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
+			void navigator.clipboard?.writeText(inviteUrl);
+			this.statusEl.textContent = `Комната ${code} создана (ссылка скопирована). Ожидание соперника...`;
+			void this.trystero
+				.connect(code, "host", { ...handlers, onRtt: callbacks.onRtt })
+				.catch((err: unknown) => {
+					this.statusEl.textContent = `Ошибка комнаты: ${err instanceof Error ? err.message : String(err)}`;
+				});
+		});
+
+		joinRoomBtn.addEventListener("click", () => {
+			const code = roomInput.value.trim().toUpperCase();
+			if (code.length < 3) {
+				this.statusEl.textContent = "Введите код комнаты от друга.";
+				return;
+			}
+			this.statusEl.textContent = `Подключение к комнате ${code}...`;
+			void this.trystero
+				.connect(code, "client", { ...handlers, onRtt: callbacks.onRtt })
+				.catch((err: unknown) => {
+					this.statusEl.textContent = `Ошибка входа: ${err instanceof Error ? err.message : String(err)}`;
+				});
+		});
+
+		manualDetails.append(row, this.outBox, this.inBox);
+		this.root.append(heading, roomRow, this.statusEl, manualDetails);
 	}
 }

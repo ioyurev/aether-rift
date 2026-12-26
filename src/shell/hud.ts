@@ -1,6 +1,6 @@
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
-import { computeMvp } from "../core/match-meta";
+import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
 import { createIcon } from "./icons";
@@ -13,6 +13,7 @@ interface HudCallbacks {
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
 	readonly onEmitPing: (kind: SignalKind, text: string) => void;
+	readonly onSurrender: () => void;
 }
 
 export class MatchHud {
@@ -30,6 +31,7 @@ export class MatchHud {
 	private readonly vitalsLabel: HTMLSpanElement;
 	private readonly levelEl: HTMLSpanElement;
 	private readonly scoreboard: HTMLElement;
+	private readonly surrenderBtn: HTMLButtonElement;
 	private readonly endModal: HTMLElement;
 	private readonly endTitle: HTMLHeadingElement;
 	private currentQuickItem: ItemSpec | null = null;
@@ -170,6 +172,12 @@ export class MatchHud {
 		this.scoreboard = document.createElement("section");
 		this.scoreboard.className = "scoreboard-overlay";
 		this.scoreboard.hidden = true;
+		this.surrenderBtn = document.createElement("button");
+		this.surrenderBtn.type = "button";
+		this.surrenderBtn.className = "btn btn-sm";
+		this.surrenderBtn.textContent = "Сдаться (с 5:00)";
+		this.surrenderBtn.disabled = true;
+		this.surrenderBtn.addEventListener("click", () => callbacks.onSurrender());
 
 		this.endModal = document.createElement("section");
 		this.endModal.className = "end-overlay";
@@ -282,6 +290,13 @@ export class MatchHud {
 				: `${Math.round(player.hp)}/${Math.round(player.maxHp)} HP`;
 
 		if (!this.scoreboard.hidden) {
+			const timeline = document.createElement("div");
+			timeline.className = "hint-line";
+			timeline.textContent =
+				"Тайминги: пластины до 6:00 · Владыка с 8:00 · Древний Дракон с 10:00 · Смерть башен с 18:00";
+			const allowed = canSurrender(state.time);
+			this.surrenderBtn.disabled = !allowed;
+			this.surrenderBtn.textContent = allowed ? "Сдаться" : "Сдаться (с 5:00)";
 			const rows = state.champions.map((c) => {
 				const isAlly = c.team === player.team;
 				const row = document.createElement("div");
@@ -289,7 +304,7 @@ export class MatchHud {
 				row.textContent = `${isAlly ? "Союзники" : "Враги"} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g`;
 				return row;
 			});
-			this.scoreboard.replaceChildren(...rows);
+			this.scoreboard.replaceChildren(timeline, ...rows, this.surrenderBtn);
 		}
 
 		if (state.phase === "ended") {

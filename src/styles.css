@@ -848,6 +848,34 @@ body {
 	font-size: 15px;
 }
 
+.room-input {
+	min-height: 36px;
+	padding: 6px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--border-subtle);
+	background: #101722;
+	color: var(--text-primary);
+	font-size: 13px;
+	max-width: 190px;
+	text-transform: uppercase;
+	touch-action: manipulation;
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+.manual-sdp {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--text-secondary);
+}
+
+.manual-sdp summary {
+	cursor: pointer;
+	color: #8fd3ff;
+}
+
 .sdp-box {
 	width: 100%;
 	border-radius: 6px;
