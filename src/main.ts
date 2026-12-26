@@ -7,6 +7,7 @@ import {
 	stepSimulation,
 } from "./core/simulation";
 import type { PlayerCommand, Team } from "./core/types";
+import { createVisionState, tickVision } from "./core/vision";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { MatchHud } from "./shell/hud";
 import { DesktopInputController } from "./shell/input-desktop";
@@ -196,6 +197,7 @@ function startMatch(
 	const enemyTeam: Team = team === "blue" ? "red" : "blue";
 	const enemySpec = specId === "thorn" ? "veyra" : "thorn";
 	const navGrid = createNavGrid(MAP_WALLS);
+	const vision = createVisionState();
 	const state = createMatchState([
 		{ id: "player", specId, team, role: specId === "thorn" ? "top" : "bot" },
 		{
@@ -274,9 +276,10 @@ function startMatch(
 
 		while (acc >= SIM_TICK_DT) {
 			stepSimulation(state, [cmd], SIM_TICK_DT, navGrid);
+			tickVision(vision, SIM_TICK_DT);
 			acc -= SIM_TICK_DT;
 		}
-		renderer.render(state, player, m.aimPreview, dt);
+		renderer.render(state, vision, player, m.aimPreview, dt);
 		hud.update(state, player);
 		rafId = requestAnimationFrame(frame);
 	};

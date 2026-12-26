@@ -9,6 +9,11 @@ import {
 	toWorldCoords,
 } from "../core/map";
 import type { ChampionState, GameState, Team, Vec2 } from "../core/types";
+import {
+	filterVisibleForTeam,
+	isChampionVisibleToTeam,
+	type VisionState,
+} from "../core/vision";
 
 export interface AimPreview {
 	readonly active: boolean;
@@ -30,7 +35,8 @@ export class ArenaRenderer {
 	readonly canvas: HTMLCanvasElement;
 	private readonly ctx: CanvasRenderingContext2D;
 	private readonly staticMap: HTMLCanvasElement;
-	private readonly minimapSize = 116;
+	private readonly fogCanvas: HTMLCanvasElement;
+	private readonly minimapSize = 124;
 	private readonly minimapPad = 10;
 	private camClient: Vec2 = { x: 240, y: 3760 };
 	private minimapPeek: Vec2 | null = null;
@@ -50,6 +56,9 @@ export class ArenaRenderer {
 		this.staticMap = document.createElement("canvas");
 		this.staticMap.width = 1024;
 		this.staticMap.height = 1024;
+		this.fogCanvas = document.createElement("canvas");
+		this.fogCanvas.width = 256;
+		this.fogCanvas.height = 256;
 		this.bakeStaticMap();
 		this.resize();
 	}
@@ -65,8 +74,8 @@ export class ArenaRenderer {
 
 	private getZoom(): number {
 		return Math.max(
-			0.72,
-			Math.min(1.05, Math.min(this.width / 1080, this.height / 580)),
+			0.36,
+			Math.min(0.68, Math.min(this.width / 1650, this.height / 900)),
 		);
 	}
 
@@ -174,10 +183,22 @@ export class ArenaRenderer {
 		mctx.restore();
 	}
 
-	private trackFeedback(state: GameState, dt: number): void {
+	private trackFeedback(
+		state: GameState,
+		vision: VisionState,
+		viewerTeam: Team,
+		dt: number,
+	): void {
 		for (const c of state.champions) {
+			const visible = isChampionVisibleToTeam(
+				state,
+				vision,
+				c,
+				viewerTeam,
+				MAP_BUSHES,
+			);
 			const prevHp = this.lastHp.get(c.id);
-			if (prevHp !== undefined && prevHp - c.hp >= 12) {
+			if (visible && prevHp !== undefined && prevHp - c.hp >= 12) {
 				this.floats.push({
 					worldPos: {
 						x: c.pos.x + (Math.random() - 0.5) * 18,
@@ -192,7 +213,11 @@ export class ArenaRenderer {
 			this.lastHp.set(c.id, c.hp);
 
 			const prevGold = this.lastGold.get(c.id);
-			if (prevGold !== undefined && c.gold - prevGold >= 25) {
+			if (
+				c.team === viewerTeam &&
+				prevGold !== undefined &&
+				c.gold - prevGold >= 25
+			) {
 				this.floats.push({
 					worldPos: { x: c.pos.x, y: c.pos.y - 48 },
 					text: `+${Math.round(c.gold - prevGold)}g`,
@@ -210,14 +235,77 @@ export class ArenaRenderer {
 		this.floats = this.floats.filter((f) => f.life > 0);
 	}
 
+	private buildFogMask(
+		state: GameState,
+		vision: VisionState,
+		viewerTeam: Team,
+	): void {
+		const fctx = this.fogCanvas.getContext("2d");
+		if (!fctx) {
+			return;
+		}
+		const size = this.fogCanvas.width;
+		const k = size / MAP_SIZE;
+		fctx.globalCompositeOperation = "source-over";
+		fctx.clearRect(0, 0, size, size);
+		fctx.fillStyle = "rgba(5, 9, 16, 0.62)";
+		fctx.fillRect(0, 0, size, size);
+		fctx.globalCompositeOperation = "destination-out";
+
+		const punch = (worldPos: Vec2, radius: number): void => {
+			const p = toClientCoords(worldPos, viewerTeam);
+			const x = p.x * k;
+			const y = p.y * k;
+			const r = radius * k;
+			const grad = fctx.createRadialGradient(x, y, r * 0.65, x, y, r);
+			grad.addColorStop(0, "rgba(0,0,0,1)");
+			grad.addColorStop(1, "rgba(0,0,0,0)");
+			fctx.fillStyle = grad;
+			fctx.beginPath();
+			fctx.arc(x, y, r, 0, Math.PI * 2);
+			fctx.fill();
+		};
+
+		for (const c of state.champions) {
+			if (c.team === viewerTeam && c.deadTimer <= 0) {
+				punch(c.pos, 680);
+			}
+		}
+		for (const m of state.minions) {
+			if (m.team === viewerTeam && m.hp > 0) {
+				punch(m.pos, 380);
+			}
+		}
+		for (const t of state.towers) {
+			if (t.team === viewerTeam && !t.destroyed) {
+				punch(t.pos, 520);
+			}
+		}
+		for (const src of vision.extraSources) {
+			if (src.team === viewerTeam && src.remaining > 0) {
+				punch(src.pos, src.radius);
+			}
+		}
+		for (const p of vision.pulses) {
+			if (p.team === viewerTeam && p.remaining > 0) {
+				punch(p.pos, p.radius);
+			}
+		}
+		fctx.globalCompositeOperation = "source-over";
+	}
+
 	render(
 		state: GameState,
+		vision: VisionState,
 		player: ChampionState,
 		aim: AimPreview,
 		dt: number,
 	): void {
 		const viewerTeam = player.team;
-		this.trackFeedback(state, dt);
+		this.trackFeedback(state, vision, viewerTeam, dt);
+		const visible = filterVisibleForTeam(state, vision, viewerTeam, MAP_BUSHES);
+		const visibleChampIds = new Set(visible.champions.map((c) => c.id));
+		this.buildFogMask(state, vision, viewerTeam);
 
 		const targetCam = this.minimapPeek
 			? this.minimapPeek
@@ -362,8 +450,8 @@ export class ArenaRenderer {
 			);
 		}
 
-		// Minions with Wild Rift last-hit highlight
-		for (const m of state.minions) {
+		// Minions with Wild Rift last-hit highlight (only visible enemies)
+		for (const m of visible.minions) {
 			const p = toClientCoords(m.pos, viewerTeam);
 			const isEnemy = m.team !== viewerTeam;
 			const executable = isEnemy && m.hp <= player.ad;
@@ -406,8 +494,11 @@ export class ArenaRenderer {
 			ctx.fill();
 		}
 
-		// Champions
-		for (const c of state.champions) {
+		// Fog of war overlay (client-space aligned)
+		ctx.drawImage(this.fogCanvas, 0, 0, MAP_SIZE, MAP_SIZE);
+
+		// Champions (only visible enemies)
+		for (const c of visible.champions) {
 			if (c.deadTimer > 0) {
 				continue;
 			}
@@ -502,7 +593,13 @@ export class ArenaRenderer {
 		ctx.globalAlpha = 1;
 		ctx.restore();
 
-		this.drawMinimap(state, player, viewerTeam);
+		this.drawMinimap(
+			state,
+			visible.minions,
+			visibleChampIds,
+			player,
+			viewerTeam,
+		);
 	}
 
 	private drawBar(
@@ -523,6 +620,8 @@ export class ArenaRenderer {
 
 	private drawMinimap(
 		state: GameState,
+		visibleMinions: GameState["minions"],
+		visibleChampIds: ReadonlySet<string>,
 		player: ChampionState,
 		viewerTeam: Team,
 	): void {
@@ -533,19 +632,25 @@ export class ArenaRenderer {
 		const k = s / MAP_SIZE;
 
 		ctx.save();
-		ctx.fillStyle = "rgba(13, 19, 28, 0.9)";
+		ctx.fillStyle = "rgba(13, 19, 28, 0.92)";
 		ctx.fillRect(x0, y0, s, s);
+		ctx.drawImage(this.fogCanvas, x0, y0, s, s);
 		ctx.strokeStyle = "#3a4c64";
 		ctx.lineWidth = 1.5;
 		ctx.strokeRect(x0, y0, s, s);
 
 		ctx.strokeStyle = "rgba(70, 186, 214, 0.35)";
-		ctx.lineWidth = 6;
+		ctx.lineWidth = 5;
 		ctx.beginPath();
-		ctx.moveTo(x0 + 12, y0 + 12);
-		ctx.lineTo(x0 + s - 12, y0 + s - 12);
+		ctx.moveTo(x0 + 10, y0 + 10);
+		ctx.lineTo(x0 + s - 10, y0 + s - 10);
 		ctx.stroke();
 
+		for (const m of visibleMinions) {
+			const p = toClientCoords(m.pos, viewerTeam);
+			ctx.fillStyle = m.team === viewerTeam ? "#54b8ff" : "#f06870";
+			ctx.fillRect(x0 + p.x * k - 1.25, y0 + p.y * k - 1.25, 2.5, 2.5);
+		}
 		for (const t of state.towers) {
 			if (t.destroyed) {
 				continue;
@@ -555,7 +660,7 @@ export class ArenaRenderer {
 			ctx.fillRect(x0 + p.x * k - 2.5, y0 + p.y * k - 2.5, 5, 5);
 		}
 		for (const c of state.champions) {
-			if (c.deadTimer > 0) {
+			if (c.deadTimer > 0 || !visibleChampIds.has(c.id)) {
 				continue;
 			}
 			const p = toClientCoords(c.pos, viewerTeam);
@@ -563,7 +668,7 @@ export class ArenaRenderer {
 				c.id === player.id
 					? "#fff3b0"
 					: c.team === viewerTeam
-						? "#4fd18b"
+						? "#4ea8de"
 						: "#ff6b6b";
 			ctx.beginPath();
 			ctx.arc(

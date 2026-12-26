@@ -28,24 +28,24 @@ body {
 	margin: 0;
 	padding: 0;
 	width: 100%;
-	height: 100%;
+	min-height: 100%;
 	background-color: var(--bg-canvas);
 	color: var(--text-primary);
 	font-family:
 		-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans",
 		sans-serif;
 	line-height: 1.5;
-	touch-action: none;
-	overscroll-behavior: none;
-	user-select: none;
-	-webkit-user-select: none;
+	overflow-x: hidden;
+	overflow-y: auto;
+	touch-action: pan-y pinch-zoom;
+	-webkit-overflow-scrolling: touch;
 }
 
 #app {
 	width: 100%;
-	min-height: 100%;
+	min-height: 100dvh;
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	justify-content: center;
 	padding: var(--space-4);
 }
@@ -213,6 +213,10 @@ body {
 	inset: 0;
 	overflow: hidden;
 	background: #0b1018;
+	touch-action: none;
+	overscroll-behavior: none;
+	user-select: none;
+	-webkit-user-select: none;
 }
 
 .arena-canvas {
@@ -557,6 +561,36 @@ body {
 
 .sb-enemy {
 	border-left-color: #e06c75;
+}
+
+@media (max-height: 540px) {
+	#app {
+		padding: var(--space-2);
+	}
+
+	.shell {
+		padding: var(--space-3) var(--space-4);
+		gap: var(--space-2);
+	}
+
+	.shell-header h1 {
+		font-size: 22px;
+	}
+
+	.tagline,
+	.status-card p {
+		font-size: 13px;
+	}
+
+	.status-card {
+		padding: var(--space-2) var(--space-3);
+	}
+
+	.btn {
+		min-height: 40px;
+		padding: 6px 12px;
+		font-size: 14px;
+	}
 }
 
 @media (orientation: portrait) and (max-width: 900px) {
