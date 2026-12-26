@@ -522,7 +522,14 @@ export class ArenaRenderer {
 					: "#f06870";
 			ctx.lineWidth = isPlayer ? 4 : 3;
 			ctx.beginPath();
-			const sides = spec.silhouette === "hexagon" ? 6 : 4;
+			const sides =
+				spec.silhouette === "hexagon"
+					? 6
+					: spec.silhouette === "star"
+						? 5
+						: spec.silhouette === "triangle"
+							? 3
+							: 4;
 			for (let i = 0; i < sides; i += 1) {
 				const a = (i * Math.PI * 2) / sides - Math.PI / 2;
 				const rx = Math.cos(a) * c.radius;
