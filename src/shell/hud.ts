@@ -1,10 +1,12 @@
+import { getChampionSpec } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
-import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
+import { canBuyItem, type ItemSpec } from "../core/items";
 import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
 import { FACTIONS_LORE } from "../i18n/lore";
 import { createIcon } from "./icons";
+import { createItemIcon } from "./item-icons";
 
 interface HudCallbacks {
 	readonly onRecall: () => void;
@@ -14,6 +16,7 @@ interface HudCallbacks {
 	readonly onRestart: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
+	readonly onSummonRam: () => void;
 	readonly onEmitPing: (kind: SignalKind, text: string) => void;
 	readonly onSurrender: () => void;
 }
@@ -21,6 +24,9 @@ interface HudCallbacks {
 export class MatchHud {
 	readonly root: HTMLDivElement;
 	private readonly chatFeed: HTMLDivElement;
+	private readonly bannerEl: HTMLDivElement;
+	private bannerUntilMs = 0;
+	private readonly ramBtn: HTMLButtonElement;
 	private readonly quickBuyBtn: HTMLButtonElement;
 	private readonly invRow: HTMLDivElement;
 	private readonly scoreEl: HTMLSpanElement;
@@ -133,7 +139,13 @@ export class MatchHud {
 				callbacks.onQuickBuy(this.currentQuickItem);
 			}
 		});
-		shopBar.append(shopBtn, this.quickBuyBtn);
+		this.ramBtn = document.createElement("button");
+		this.ramBtn.type = "button";
+		this.ramBtn.className = "hud-chip-btn quick-buy-btn";
+		this.ramBtn.textContent = "Призвать Таран";
+		this.ramBtn.hidden = true;
+		this.ramBtn.addEventListener("click", () => callbacks.onSummonRam());
+		shopBar.append(shopBtn, this.quickBuyBtn, this.ramBtn);
 
 		const commBar = document.createElement("div");
 		commBar.className = "comm-bar";
@@ -198,10 +210,14 @@ export class MatchHud {
 		restartBtn.addEventListener("click", callbacks.onRestart);
 		this.endModal.append(this.endTitle, restartBtn);
 
+		this.bannerEl = document.createElement("div");
+		this.bannerEl.className = "event-banner";
+		this.bannerEl.hidden = true;
 		this.chatFeed = document.createElement("div");
 		this.chatFeed.className = "chat-feed";
 		this.root.append(
 			top,
+			this.bannerEl,
 			bottom,
 			shopBar,
 			commBar,
@@ -209,6 +225,12 @@ export class MatchHud {
 			this.scoreboard,
 			this.endModal,
 		);
+	}
+
+	showBanner(text: string): void {
+		this.bannerEl.textContent = text;
+		this.bannerEl.hidden = false;
+		this.bannerUntilMs = Date.now() + 2800;
 	}
 
 	private makeTopBtn(
@@ -239,7 +261,13 @@ export class MatchHud {
 		netStatus = "0 мс",
 		myPingMs = 0,
 		peerPings: Readonly<Record<string, number>> = {},
+		allOwnedItems: Readonly<Record<string, readonly string[]>> = {},
+		hasRamCharge = false,
 	): void {
+		if (!this.bannerEl.hidden && Date.now() >= this.bannerUntilMs) {
+			this.bannerEl.hidden = true;
+		}
+		this.ramBtn.hidden = !hasRamCharge;
 		this.netEl.textContent = netStatus;
 		this.netEl.classList.toggle("is-good", myPingMs < 60);
 		this.netEl.classList.toggle("is-warn", myPingMs >= 60 && myPingMs <= 120);
@@ -250,7 +278,12 @@ export class MatchHud {
 			this.quickBuyBtn.disabled = !canAfford;
 			const mode = onFountain ? "Купить" : "B+купить";
 			const tag = advice.now.isCounter ? " [Контр]" : "";
-			this.quickBuyBtn.textContent = `${mode}: ${advice.now.item.name} (${advice.now.item.cost}g)${tag}`;
+			this.quickBuyBtn.replaceChildren(
+				createItemIcon(advice.now.item.id, 18),
+				document.createTextNode(
+					`${mode}: ${advice.now.item.name} (${advice.now.item.cost}g)${tag}`,
+				),
+			);
 		} else {
 			this.quickBuyBtn.disabled = true;
 			this.quickBuyBtn.textContent = "Слоты заполнены";
@@ -259,7 +292,11 @@ export class MatchHud {
 			const slot = document.createElement("span");
 			const id = ownedIds[i];
 			slot.className = id ? "inv-slot is-filled" : "inv-slot";
-			slot.textContent = id ? getItemSpec(id).name.slice(0, 2) : "·";
+			if (id) {
+				slot.replaceChildren(createItemIcon(id, 20));
+			} else {
+				slot.textContent = "·";
+			}
 			return slot;
 		});
 		this.invRow.replaceChildren(...invNodes);
@@ -318,7 +355,15 @@ export class MatchHud {
 				row.className = isAlly ? "sb-row sb-ally" : "sb-row sb-enemy";
 				const pingVal = peerPings[c.id];
 				const pingText = pingVal !== undefined ? `${pingVal} мс` : "Бот";
-				row.textContent = `${isAlly ? FACTIONS_LORE.ally : FACTIONS_LORE.enemy} · ${c.specId} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g · ${pingText}`;
+				const heroName = getChampionSpec(c.specId).name;
+				const items = allOwnedItems[c.id] ?? [];
+				const textNode = document.createTextNode(
+					`${isAlly ? FACTIONS_LORE.ally : FACTIONS_LORE.enemy} · ${heroName} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g · ${pingText}`,
+				);
+				row.replaceChildren(
+					textNode,
+					...items.map((id) => createItemIcon(id, 16)),
+				);
 				return row;
 			});
 			this.scoreboard.replaceChildren(timeline, ...rows, this.surrenderBtn);
@@ -327,7 +372,9 @@ export class MatchHud {
 		if (state.phase === "ended") {
 			this.endModal.hidden = false;
 			const mvp = computeMvp(state.champions);
-			const mvpText = mvp ? ` · MVP: ${mvp.specId} (${mvp.medal})` : "";
+			const mvpText = mvp
+				? ` · MVP: ${getChampionSpec(mvp.specId).name} (${mvp.medal})`
+				: "";
 			this.endTitle.textContent = `${state.winner === player.team ? "Победа" : "Поражение"}${mvpText}`;
 		}
 	}

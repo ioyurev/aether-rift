@@ -722,15 +722,62 @@ body {
 
 .inv-slot {
 	width: 22px;
-	height: 18px;
+	height: 22px;
 	border-radius: 4px;
 	border: 1px solid #324052;
 	background: #0e141d;
-	font-size: 9px;
+	font-size: 10px;
 	color: #7c8da3;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	overflow: hidden;
+}
+
+.item-svg-icon {
+	flex: 0 0 auto;
+	display: inline-block;
+	vertical-align: middle;
+}
+
+.item-head-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.owned-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.sb-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px;
+}
+
+.event-banner {
+	position: absolute;
+	top: 52px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 35;
+	padding: 6px 16px;
+	border-radius: 999px;
+	border: 1px solid #ffe082;
+	background: rgba(18, 26, 38, 0.9);
+	color: #fff3c4;
+	font-size: 14px;
+	font-weight: 700;
+	pointer-events: none;
+	white-space: nowrap;
+}
+
+.event-banner[hidden] {
+	display: none;
 }
 
 .inv-slot.is-filled {

@@ -54,6 +54,7 @@ export class MobileInputController {
 		range: number;
 		radius: number;
 		cancelled: boolean;
+		shape: "line" | "circle" | "cone";
 	} | null = null;
 
 	constructor() {
@@ -298,6 +299,12 @@ export class MobileInputController {
 							return;
 						}
 						btn.setPointerCapture(e.pointerId);
+						const shape: "line" | "circle" | "cone" =
+							ab.kind === "aoe_zone"
+								? "circle"
+								: ab.kind === "cone_cleave"
+									? "cone"
+									: "line";
 						this.activeAim = {
 							slot,
 							pointerId: e.pointerId,
@@ -306,6 +313,7 @@ export class MobileInputController {
 							range: ab.range || 160,
 							radius: ab.radius ?? 80,
 							cancelled: false,
+							shape,
 						};
 						this.cancelZone.hidden = false;
 					});
@@ -380,6 +388,7 @@ export class MobileInputController {
 					range: this.activeAim.range,
 					radius: this.activeAim.radius,
 					cancelled: this.activeAim.cancelled,
+					shape: this.activeAim.shape,
 				}
 			: {
 					active: false,

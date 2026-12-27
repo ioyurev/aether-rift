@@ -24,6 +24,7 @@ export interface AimPreview {
 	readonly range: number;
 	readonly radius: number;
 	readonly cancelled: boolean;
+	readonly shape?: "line" | "circle" | "cone";
 }
 
 interface FloatingText {
@@ -415,27 +416,45 @@ export class ArenaRenderer {
 			ctx.restore();
 		}
 
-		// Aim indicator
+		// Shape-aware aim indicator (line / circle / cone)
 		if (aim.active) {
-			const pc = toClientCoords(player.pos, viewerTeam);
+			const pc = toClientCoords(playerSmoothWorld, viewerTeam);
+			const effRange = Math.max(90, aim.range);
 			ctx.save();
 			ctx.strokeStyle = aim.cancelled
-				? "rgba(235, 92, 92, 0.7)"
+				? "rgba(235, 92, 92, 0.75)"
 				: "rgba(102, 217, 239, 0.85)";
 			ctx.fillStyle = aim.cancelled
-				? "rgba(235, 92, 92, 0.14)"
-				: "rgba(102, 217, 239, 0.12)";
+				? "rgba(235, 92, 92, 0.18)"
+				: "rgba(102, 217, 239, 0.14)";
 			ctx.lineWidth = 3;
 			ctx.beginPath();
-			ctx.arc(pc.x, pc.y, Math.max(90, aim.range), 0, Math.PI * 2);
+			ctx.arc(pc.x, pc.y, effRange, 0, Math.PI * 2);
 			ctx.stroke();
-			const ex = pc.x + aim.dir.x * Math.max(90, aim.range);
-			const ey = pc.y + aim.dir.y * Math.max(90, aim.range);
-			ctx.beginPath();
-			ctx.moveTo(pc.x, pc.y);
-			ctx.lineTo(ex, ey);
-			ctx.lineWidth = Math.max(12, aim.radius * 0.45);
-			ctx.stroke();
+			if (aim.shape === "circle") {
+				const cx = pc.x + aim.dir.x * Math.min(effRange, effRange * 0.65);
+				const cy = pc.y + aim.dir.y * Math.min(effRange, effRange * 0.65);
+				ctx.beginPath();
+				ctx.arc(cx, cy, Math.max(55, aim.radius), 0, Math.PI * 2);
+				ctx.fill();
+				ctx.stroke();
+			} else if (aim.shape === "cone") {
+				const angle = Math.atan2(aim.dir.y, aim.dir.x);
+				ctx.beginPath();
+				ctx.moveTo(pc.x, pc.y);
+				ctx.arc(pc.x, pc.y, effRange, angle - 0.62, angle + 0.62);
+				ctx.closePath();
+				ctx.fill();
+				ctx.stroke();
+			} else {
+				const ex = pc.x + aim.dir.x * effRange;
+				const ey = pc.y + aim.dir.y * effRange;
+				ctx.beginPath();
+				ctx.moveTo(pc.x, pc.y);
+				ctx.lineTo(ex, ey);
+				ctx.lineWidth = Math.max(12, aim.radius * 0.45);
+				ctx.stroke();
+			}
 			ctx.restore();
 		}
 

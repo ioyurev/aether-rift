@@ -3,6 +3,7 @@ import { canBuyItem, getItemSpec, ITEMS, type ItemSpec } from "../core/items";
 import type { ChampionState } from "../core/types";
 import { ITEM_LORE } from "../i18n/lore";
 import { createIcon } from "./icons";
+import { createItemIcon } from "./item-icons";
 
 interface ShopCallbacks {
 	readonly onBuy: (item: ItemSpec) => void;
@@ -116,8 +117,11 @@ export class ShopOverlay {
 			const tag = document.createElement("span");
 			tag.className = "adv-tag";
 			tag.textContent = `${phaseLabels[rec.phaseTag]} · ${rec.item.cost}g`;
+			const headRow = document.createElement("div");
+			headRow.className = "item-head-row";
 			const name = document.createElement("strong");
 			name.textContent = rec.item.name;
+			headRow.append(createItemIcon(rec.item.id, 24), name);
 			const reason = document.createElement("span");
 			reason.className = "adv-reason";
 			reason.textContent = rec.reason;
@@ -150,7 +154,7 @@ export class ShopOverlay {
 				this.callbacks.onPin(pinnedId === rec.item.id ? null : rec.item.id);
 			});
 			actions.append(buyBtn, pinBtn);
-			card.append(tag, name, reason, actions);
+			card.append(tag, headRow, reason, actions);
 			return card;
 		});
 		this.advisorRow.replaceChildren(...adviceNodes);
@@ -170,14 +174,17 @@ export class ShopOverlay {
 					? "shop-item is-ready"
 					: "shop-item";
 			cell.disabled = !buyable;
+			const headRow = document.createElement("div");
+			headRow.className = "item-head-row";
 			const nm = document.createElement("strong");
 			nm.textContent = item.name;
+			headRow.append(createItemIcon(item.id, 26), nm);
 			const meta = document.createElement("span");
 			meta.textContent = `${item.cost}g · ${item.passiveText}`;
 			const flavor = document.createElement("span");
 			flavor.className = "lore-line";
 			flavor.textContent = ITEM_LORE[item.id] ?? "";
-			cell.append(nm, meta, flavor);
+			cell.append(headRow, meta, flavor);
 			cell.addEventListener("click", () => this.callbacks.onBuy(item));
 			return cell;
 		});
@@ -189,7 +196,12 @@ export class ShopOverlay {
 			b.type = "button";
 			b.className = "owned-pill";
 			b.disabled = !onFountain;
-			b.textContent = `${item.name} (продать ${Math.round(item.cost * 0.7)}g)`;
+			b.append(
+				createItemIcon(id, 18),
+				document.createTextNode(
+					` ${item.name} (продать ${Math.round(item.cost * 0.7)}g)`,
+				),
+			);
 			b.addEventListener("click", () => this.callbacks.onSell(id));
 			return b;
 		});

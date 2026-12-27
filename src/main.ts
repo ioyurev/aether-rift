@@ -12,6 +12,7 @@ import {
 	damageMonster,
 	hitPlant,
 	stepWorld,
+	summonVoidRam,
 } from "./core/jungle";
 import { dist, FOUNTAINS, MAP_WALLS } from "./core/map";
 import { createNavGrid } from "./core/navgrid";
@@ -609,6 +610,11 @@ function startMatch(
 				startRecallAutoBuy(item);
 			}
 		},
+		onSummonRam: () => {
+			if (summonVoidRam(world, player, "mid")) {
+				hud.showBanner("Таран Бездны призван на центр!");
+			}
+		},
 		onEmitPing: (kind, text) => {
 			appAudio.unlock();
 			appAudio.playPing();
@@ -856,6 +862,7 @@ function startMatch(
 			}
 			if (ev.kind === "first_blood") {
 				appAudio.playJingle("first_blood");
+				hud.showBanner("Первая кровь!");
 				lastCombatTime = state.time;
 				if (ev.actorId === player.id && playerLore) {
 					emitSignal(
@@ -887,9 +894,19 @@ function startMatch(
 									: null;
 				if (killJingle) {
 					appAudio.playJingle(killJingle);
+					hud.showBanner(
+						multiKillCount >= 5
+							? "Пента-убийство!"
+							: multiKillCount === 4
+								? "Четверное убийство!"
+								: multiKillCount === 3
+									? "Тройное убийство!"
+									: "Двойное убийство!",
+					);
 				}
 			} else if (ev.kind === "tower_destroyed") {
 				appAudio.playJingle("tower_destroyed");
+				hud.showBanner("Башня разрушена!");
 				lastCombatTime = state.time;
 			}
 		}
@@ -903,6 +920,7 @@ function startMatch(
 		).length;
 		if (aliveEpics < prevAliveEpics) {
 			appAudio.playJingle("epic_taken");
+			hud.showBanner("Эпический объект повержен!");
 			lastCombatTime = state.time;
 		}
 		prevAliveEpics = aliveEpics;
@@ -927,6 +945,11 @@ function startMatch(
 			dt,
 			gameplaySettings,
 		);
+		const allOwnedItems: Record<string, readonly string[]> = {
+			...botMemory.ownedItems,
+			[player.id]: ownedIds,
+		};
+		const hasRamCharge = (world.ramCharges[player.id] ?? 0) > 0;
 		hud.update(
 			state,
 			player,
@@ -937,6 +960,8 @@ function startMatch(
 			netLabel,
 			myPingMs,
 			peerPings,
+			allOwnedItems,
+			hasRamCharge,
 		);
 		shop.update(
 			player,
