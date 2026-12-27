@@ -913,6 +913,10 @@ function startMatch(
 			m.kind !== "red_buff" &&
 			m.kind !== "scuttler",
 	).length;
+	let prevBlueDragons = 0;
+	let prevRedDragons = 0;
+	let prevBlueLord = 0;
+	let prevRedLord = 0;
 	let lastCombatTime = Number.NEGATIVE_INFINITY;
 	let multiKillCount = 0;
 	let lastKillTime = Number.NEGATIVE_INFINITY;
@@ -1316,10 +1320,31 @@ function startMatch(
 		).length;
 		if (aliveEpics < prevAliveEpics) {
 			appAudio.playJingle("epic_taken");
-			hud.showBanner("Эпический объект повержен!");
+			const bt = world.teamBuffs.blue;
+			const rt = world.teamBuffs.red;
+			const blueTook =
+				bt.dragonsKilled > prevBlueDragons || bt.lordRemaining > prevBlueLord;
+			const redTook =
+				rt.dragonsKilled > prevRedDragons || rt.lordRemaining > prevRedLord;
+			const ownerTeam: Team | null = blueTook ? "blue" : redTook ? "red" : null;
+			const ownerLabel =
+				ownerTeam === player.team ? "Хранители Эфира" : "Отражение Разлома";
+			const objLabel =
+				bt.lordRemaining > prevBlueLord || rt.lordRemaining > prevRedLord
+					? "Владыку Разлома"
+					: "Дракона";
+			hud.showBanner(
+				ownerTeam
+					? `${ownerLabel} забрали ${objLabel}!`
+					: "Эпический объект повержен!",
+			);
 			lastCombatTime = state.time;
 		}
 		prevAliveEpics = aliveEpics;
+		prevBlueDragons = world.teamBuffs.blue.dragonsKilled;
+		prevRedDragons = world.teamBuffs.red.dragonsKilled;
+		prevBlueLord = world.teamBuffs.blue.lordRemaining;
+		prevRedLord = world.teamBuffs.red.lordRemaining;
 
 		if (state.phase === "ended" && !endJinglePlayed) {
 			endJinglePlayed = true;
@@ -1334,13 +1359,14 @@ function startMatch(
 			appAudio.setMusicMood(tense ? "combat" : "lane");
 		}
 		const teamSignals = getActiveTeamSignals(signals, player.team);
+		const activeAim = m.aimPreview.active ? m.aimPreview : d.aimPreview;
 		renderer.render(
 			state,
 			world,
 			vision,
 			teamSignals,
 			player,
-			m.aimPreview,
+			activeAim,
 			Boolean(cmd.attackPressed),
 			dt,
 			gameplaySettings,
@@ -1363,6 +1389,7 @@ function startMatch(
 			peerPings,
 			allOwnedItems,
 			hasRamCharge,
+			world,
 		);
 		pcDock.update(player, ownedIds, advice, onFountainNow);
 		shop.update(

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { computeBotCommands, createBotMemory } from "../src/core/bots";
 import { CHAMPIONS } from "../src/core/champions";
 import { createWorldState } from "../src/core/jungle";
-import { FOUNTAINS, MAP_WALLS } from "../src/core/map";
+import { FOUNTAINS, MAP_SCALE, MAP_WALLS } from "../src/core/map";
 import { createNavGrid } from "../src/core/navgrid";
 import {
 	createSignalBus,
@@ -132,10 +132,15 @@ describe("AI bots coordination, advisor buying, and 5v5 stability", () => {
 		expect(cmds[0]?.moveTarget).toBeDefined();
 
 		// Path from behind wall should actually reach goal via A*
-		bTop.pos = { x: 420, y: 1550 };
+		bTop.pos = { x: 420 * MAP_SCALE, y: 1550 * MAP_SCALE };
 		stepSimulation(
 			state,
-			[{ championId: "b_top", moveTarget: { x: 860, y: 1550 } }],
+			[
+				{
+					championId: "b_top",
+					moveTarget: { x: 860 * MAP_SCALE, y: 1550 * MAP_SCALE },
+				},
+			],
 			SIM_TICK_DT,
 			grid,
 		);

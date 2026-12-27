@@ -1,6 +1,7 @@
 import { getChampionSpec } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, type ItemSpec } from "../core/items";
+import type { WorldState } from "../core/jungle";
 import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
@@ -33,6 +34,7 @@ export class MatchHud {
 	private readonly timeEl: HTMLSpanElement;
 	private readonly kdaEl: HTMLSpanElement;
 	private readonly goldEl: HTMLSpanElement;
+	private readonly epicEl: HTMLSpanElement;
 	private readonly netEl: HTMLSpanElement;
 	private readonly hpFill: HTMLDivElement;
 	private readonly manaFill: HTMLDivElement;
@@ -56,6 +58,9 @@ export class MatchHud {
 		this.goldEl = document.createElement("span");
 		this.goldEl.className = "gold-pill";
 
+		this.epicEl = document.createElement("span");
+		this.epicEl.className = "hint-line";
+		this.epicEl.textContent = "Др 0:0";
 		this.netEl = document.createElement("span");
 		this.netEl.className = "net-pill is-good";
 		this.netEl.textContent = "0 мс";
@@ -81,6 +86,7 @@ export class MatchHud {
 			this.timeEl,
 			this.kdaEl,
 			this.goldEl,
+			this.epicEl,
 			this.netEl,
 			muteBtn,
 			settingsBtn,
@@ -263,7 +269,25 @@ export class MatchHud {
 		peerPings: Readonly<Record<string, number>> = {},
 		allOwnedItems: Readonly<Record<string, readonly string[]>> = {},
 		hasRamCharge = false,
+		world?: WorldState,
 	): void {
+		if (world) {
+			const enemyTeam = player.team === "blue" ? "red" : "blue";
+			const ab = world.teamBuffs[player.team];
+			const eb = world.teamBuffs[enemyTeam];
+			const parts = [`Др ${ab.dragonsKilled}:${eb.dragonsKilled}`];
+			if (ab.elderRemaining > 0) {
+				parts.push(`Древний ${Math.ceil(ab.elderRemaining)}с`);
+			} else if (eb.elderRemaining > 0) {
+				parts.push(`Вр.Древн ${Math.ceil(eb.elderRemaining)}с`);
+			}
+			if (ab.lordRemaining > 0) {
+				parts.push(`Владыка ${Math.ceil(ab.lordRemaining)}с`);
+			} else if (eb.lordRemaining > 0) {
+				parts.push(`Вр.Влад ${Math.ceil(eb.lordRemaining)}с`);
+			}
+			this.epicEl.textContent = parts.join(" · ");
+		}
 		if (!this.bannerEl.hidden && Date.now() >= this.bannerUntilMs) {
 			this.bannerEl.hidden = true;
 		}
@@ -344,8 +368,11 @@ export class MatchHud {
 		if (!this.scoreboard.hidden) {
 			const timeline = document.createElement("div");
 			timeline.className = "hint-line";
-			timeline.textContent =
-				"Тайминги: пластины до 6:00 · Владыка с 8:00 · Древний Дракон с 10:00 · Смерть башен с 18:00";
+			const enemyTeam = player.team === "blue" ? "red" : "blue";
+			const epicSummary = world
+				? ` | ${FACTIONS_LORE.ally}: Др. ${world.teamBuffs[player.team].dragonsKilled}${world.teamBuffs[player.team].lordRemaining > 0 ? " + Владыка" : ""}${world.teamBuffs[player.team].elderRemaining > 0 ? " + Древний" : ""} · ${FACTIONS_LORE.enemy}: Др. ${world.teamBuffs[enemyTeam].dragonsKilled}${world.teamBuffs[enemyTeam].lordRemaining > 0 ? " + Владыка" : ""}${world.teamBuffs[enemyTeam].elderRemaining > 0 ? " + Древний" : ""}`
+				: "";
+			timeline.textContent = `Пластины до 6:00 · Владыка с 8:00 · Древний с 10:00 · Смерть башен с 18:00${epicSummary}`;
 			const allowed = canSurrender(state.time);
 			this.surrenderBtn.disabled = !allowed;
 			this.surrenderBtn.textContent = allowed ? "Сдаться" : "Сдаться (с 5:00)";

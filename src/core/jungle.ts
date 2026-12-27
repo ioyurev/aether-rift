@@ -1,5 +1,11 @@
 import { applyDamage, applyHeal } from "./abilities";
-import { dist, JUNGLE_ANCHORS, LANE_WAYPOINTS, normalize } from "./map";
+import {
+	dist,
+	JUNGLE_ANCHORS,
+	LANE_WAYPOINTS,
+	MAP_SCALE,
+	normalize,
+} from "./map";
 import { type NavGrid, resolveWallCollision } from "./navgrid";
 import type { ChampionState, GameState, Lane, Team, Vec2 } from "./types";
 import {
@@ -159,51 +165,55 @@ export function createWorldState(): WorldState {
 			seq += 1;
 		}
 	}
-	monsters.push(makeMonster(`jm_${seq}`, "scuttler", { x: 1700, y: 1700 }));
+	const p = (x: number, y: number): Vec2 => ({
+		x: Math.round(x * MAP_SCALE),
+		y: Math.round(y * MAP_SCALE),
+	});
+	monsters.push(makeMonster(`jm_${seq}`, "scuttler", p(1700, 1700)));
 	seq += 1;
-	monsters.push(makeMonster(`jm_${seq}`, "scuttler", { x: 2300, y: 2300 }));
+	monsters.push(makeMonster(`jm_${seq}`, "scuttler", p(2300, 2300)));
 	seq += 1;
 
 	const plants: JunglePlant[] = [
 		{
 			id: "pl_heal_1",
 			kind: "healing_fruit",
-			pos: { x: 1500, y: 1500 },
+			pos: p(1500, 1500),
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_heal_2",
 			kind: "healing_fruit",
-			pos: { x: 2500, y: 2500 },
+			pos: p(2500, 2500),
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_blast_1",
 			kind: "blast_cone",
-			pos: { x: 960, y: 1850 },
+			pos: p(960, 1850),
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_blast_2",
 			kind: "blast_cone",
-			pos: { x: 3040, y: 2150 },
+			pos: p(3040, 2150),
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_scry_1",
 			kind: "scryer_bloom",
-			pos: { x: 1560, y: 2100 },
+			pos: p(1560, 2100),
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_scry_2",
 			kind: "scryer_bloom",
-			pos: { x: 2440, y: 1900 },
+			pos: p(2440, 1900),
 			alive: true,
 			respawnTimer: 0,
 		},

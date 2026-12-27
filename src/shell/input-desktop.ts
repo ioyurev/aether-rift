@@ -1,6 +1,7 @@
-import { normalize } from "../core/map";
+import { getChampionSpec } from "../core/champions";
+import { normalize, toWorldDir } from "../core/map";
 import type { AbilitySlot, ChampionState, Vec2 } from "../core/types";
-import type { ArenaRenderer } from "./renderer";
+import type { AimPreview, ArenaRenderer } from "./renderer";
 
 export interface DesktopInputResult {
 	readonly moveTarget?: Vec2;
@@ -13,6 +14,7 @@ export interface DesktopInputResult {
 	readonly summonerIndex?: 0 | 1;
 	readonly recall: boolean;
 	readonly levelUpSlot?: AbilitySlot;
+	readonly aimPreview: AimPreview;
 }
 
 export class DesktopInputController {
@@ -21,6 +23,7 @@ export class DesktopInputController {
 	private attackMoveMode = false;
 	private autoAttackLatched = false;
 	private pendingStop = false;
+	private heldCastSlot: AbilitySlot | null = null;
 	private pendingCast: AbilitySlot | null = null;
 	private pendingLevelUp: AbilitySlot | null = null;
 	private pendingSummoner: 0 | 1 | null = null;
@@ -68,9 +71,20 @@ export class DesktopInputController {
 				return;
 			}
 			if (e.button === 2) {
+				if (this.heldCastSlot) {
+					this.heldCastSlot = null;
+					return;
+				}
 				this.rightHeld = true;
 				this.autoAttackLatched = true;
 				this.pendingMove = { ...this.cursorScreen };
+			}
+		});
+		window.addEventListener("keyup", (e) => {
+			const k = e.key.toLowerCase();
+			if (this.heldCastSlot && k === this.heldCastSlot) {
+				this.pendingCast = this.heldCastSlot;
+				this.heldCastSlot = null;
 			}
 		});
 		window.addEventListener("pointerup", (e) => {
@@ -109,7 +123,7 @@ export class DesktopInputController {
 				if (e.ctrlKey || e.shiftKey) {
 					this.pendingLevelUp = k;
 				} else {
-					this.pendingCast = k;
+					this.heldCastSlot = k;
 				}
 			} else if (k === "d") {
 				this.pendingSummoner = 0;
@@ -158,6 +172,30 @@ export class DesktopInputController {
 		this.pendingRecall = false;
 		this.pendingLevelUp = null;
 
+		let aimPreview: AimPreview = {
+			active: false,
+			dir: { x: 0, y: 0 },
+			range: 0,
+			radius: 0,
+			cancelled: false,
+		};
+		if (this.heldCastSlot && player.abilityLevels[this.heldCastSlot] > 0) {
+			const ab = getChampionSpec(player.specId).abilities[this.heldCastSlot];
+			aimPreview = {
+				active: true,
+				dir: toWorldDir(dir, player.team),
+				range: ab.range || 160,
+				radius: ab.radius ?? 80,
+				cancelled: false,
+				shape:
+					ab.kind === "aoe_zone"
+						? "circle"
+						: ab.kind === "cone_cleave"
+							? "cone"
+							: "line",
+			};
+		}
+
 		return {
 			moveTarget,
 			attackPressed: this.autoAttackLatched,
@@ -169,6 +207,7 @@ export class DesktopInputController {
 			summonerIndex,
 			recall,
 			levelUpSlot,
+			aimPreview,
 		};
 	}
 }

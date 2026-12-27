@@ -1,7 +1,7 @@
 import { CHAMPION_RADIUS, MAP_SIZE } from "./map";
 import type { RectObstacle, Vec2 } from "./types";
 
-const CELL_SIZE = 50;
+const CELL_SIZE = 70;
 const GRID_DIM = MAP_SIZE / CELL_SIZE;
 
 export interface NavGrid {
