@@ -14,7 +14,7 @@ import {
 	type VisionState,
 } from "./vision";
 
-export const PROTO_VERSION = 2;
+export const PROTO_VERSION = 3;
 const PACKET_INPUT = 1;
 const PACKET_SNAPSHOT = 2;
 
@@ -65,6 +65,7 @@ function uqDir(q: number): number {
 export interface ClientInputPacket {
 	readonly seq: number;
 	readonly moveDir?: Vec2;
+	readonly moveTarget?: Vec2;
 	readonly attackPressed: boolean;
 	readonly focusPreference: NonNullable<PlayerCommand["focusPreference"]>;
 	readonly castSlot?: AbilitySlot;
@@ -75,7 +76,7 @@ export interface ClientInputPacket {
 }
 
 export function encodeClientInput(pkt: ClientInputPacket): ArrayBuffer {
-	const buf = new ArrayBuffer(12);
+	const buf = new ArrayBuffer(14);
 	const view = new DataView(buf);
 	view.setUint8(0, PROTO_VERSION);
 	view.setUint8(1, PACKET_INPUT);
@@ -103,6 +104,9 @@ export function encodeClientInput(pkt: ClientInputPacket): ArrayBuffer {
 	if (pkt.levelUpSlot) {
 		flags |= 64;
 	}
+	if (pkt.moveTarget) {
+		flags |= 128;
+	}
 	view.setUint8(4, flags);
 
 	const focusIdx = FOCUS_MODES.indexOf(pkt.focusPreference);
@@ -119,11 +123,13 @@ export function encodeClientInput(pkt: ClientInputPacket): ArrayBuffer {
 	view.setInt8(7, pkt.moveDir ? qDir(pkt.moveDir.y) : 0);
 	view.setInt8(8, pkt.castDir ? qDir(pkt.castDir.x) : 0);
 	view.setInt8(9, pkt.castDir ? qDir(pkt.castDir.y) : 0);
+	view.setUint16(10, pkt.moveTarget ? qCoord(pkt.moveTarget.x) : 0, true);
+	view.setUint16(12, pkt.moveTarget ? qCoord(pkt.moveTarget.y) : 0, true);
 	return buf;
 }
 
 export function decodeClientInput(buf: ArrayBuffer): ClientInputPacket {
-	if (buf.byteLength < 10) {
+	if (buf.byteLength < 14) {
 		throw new Error("Input packet too short");
 	}
 	const view = new DataView(buf);
@@ -141,11 +147,18 @@ export function decodeClientInput(buf: ArrayBuffer): ClientInputPacket {
 	const hasCast = (flags & 8) !== 0;
 	const hasSummoner = (flags & 16) !== 0;
 	const hasLevel = (flags & 64) !== 0;
+	const hasMoveTarget = (flags & 128) !== 0;
 
 	return {
 		seq,
 		moveDir: hasMove
 			? { x: uqDir(view.getInt8(6)), y: uqDir(view.getInt8(7)) }
+			: undefined,
+		moveTarget: hasMoveTarget
+			? {
+					x: uqCoord(view.getUint16(10, true)),
+					y: uqCoord(view.getUint16(12, true)),
+				}
 			: undefined,
 		attackPressed: (flags & 2) !== 0,
 		recall: (flags & 4) !== 0,

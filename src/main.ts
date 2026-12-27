@@ -1447,10 +1447,13 @@ function startMatch(
 
 	const remotePeerChampId =
 		p2p?.link.role === "host" ? (p2p.remoteSlotId ?? "enemy_0") : null;
+	const remoteTeam: Team =
+		(remotePeerChampId
+			? state.champions.find((c) => c.id === remotePeerChampId)?.team
+			: undefined) ?? enemyTeam;
 	let netSeq = 0;
 	let netSendAcc = 0;
 	let lastRemoteInput: ClientInputPacket | null = null;
-	let lastRemoteInputAt = Number.NEGATIVE_INFINITY;
 	let lastSentInputSig = "";
 	let lastInputSendMs = 0;
 	if (p2p?.link.role === "client") {
@@ -1531,13 +1534,15 @@ function startMatch(
 				);
 				const mx = cmd.moveDir ? Math.round(cmd.moveDir.x * 10) : 0;
 				const my = cmd.moveDir ? Math.round(cmd.moveDir.y * 10) : 0;
-				const sig = `${mx},${my}|${cmd.attackPressed ? 1 : 0}|${cmd.focusPreference ?? "auto"}`;
+				const tx = cmd.moveTarget ? Math.round(cmd.moveTarget.x / 20) : -1;
+				const ty = cmd.moveTarget ? Math.round(cmd.moveTarget.y / 20) : -1;
+				const sig = `${mx},${my}|${tx},${ty}|${cmd.attackPressed ? 1 : 0}|${cmd.focusPreference ?? "auto"}`;
 				const nowMs = performance.now();
 				const shouldSend =
 					!isWs ||
 					hasOneShot ||
-					(sig !== lastSentInputSig && nowMs - lastInputSendMs >= 110) ||
-					nowMs - lastInputSendMs >= 400;
+					(sig !== lastSentInputSig && nowMs - lastInputSendMs >= 90) ||
+					nowMs - lastInputSendMs >= 450;
 				if (shouldSend) {
 					lastSentInputSig = sig;
 					lastInputSendMs = nowMs;
@@ -1546,6 +1551,7 @@ function startMatch(
 						encodeClientInput({
 							seq: netSeq,
 							moveDir: cmd.moveDir,
+							moveTarget: cmd.moveTarget,
 							attackPressed: Boolean(cmd.attackPressed),
 							focusPreference: cmd.focusPreference ?? "auto",
 							castSlot: cmd.castSlot,
@@ -1576,13 +1582,8 @@ function startMatch(
 				remotePeerChampId && !peerDisconnected ? p2p?.getRemoteInput() : null;
 			if (freshPeerInput) {
 				lastRemoteInput = freshPeerInput;
-				lastRemoteInputAt = state.time;
 			}
-			const peerControlled =
-				Boolean(remotePeerChampId) &&
-				!peerDisconnected &&
-				(state.time < 4.0 ||
-					(lastRemoteInput !== null && state.time - lastRemoteInputAt <= 3.5));
+			const peerControlled = Boolean(remotePeerChampId) && !peerDisconnected;
 			if (remotePeerChampId && peerControlled) {
 				activeBotIds.delete(remotePeerChampId);
 			}
@@ -1598,6 +1599,7 @@ function startMatch(
 			if (remotePeerChampId && peerControlled && lastRemoteInput) {
 				const peerCmd = freshPeerInput ?? {
 					...lastRemoteInput,
+					moveTarget: undefined,
 					castSlot: undefined,
 					summonerIndex: undefined,
 					recall: false,
@@ -1687,7 +1689,7 @@ function startMatch(
 				p2p.getTransportMode?.() === "ws-relay" ? 0.22 : 0.05;
 			if (netSendAcc >= sendInterval) {
 				netSendAcc = 0;
-				p2p.link.send(encodeSnapshotForTeam(state, world, vision, enemyTeam));
+				p2p.link.send(encodeSnapshotForTeam(state, world, vision, remoteTeam));
 			}
 		}
 		const rawRtt = p2p?.getRttMs() ?? null;

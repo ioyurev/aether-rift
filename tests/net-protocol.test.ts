@@ -16,6 +16,7 @@ describe("Binary P2P protocol codec", () => {
 		const buf = encodeClientInput({
 			seq: 42,
 			moveDir: { x: 0.75, y: -0.5 },
+			moveTarget: { x: 2450, y: 1830 },
 			attackPressed: true,
 			focusPreference: "tower",
 			castSlot: "q",
@@ -33,6 +34,8 @@ describe("Binary P2P protocol codec", () => {
 		expect(decoded.levelUpSlot).toBe("r");
 		expect(decoded.moveDir?.x).toBeCloseTo(0.75, 2);
 		expect(decoded.moveDir?.y).toBeCloseTo(-0.5, 2);
+		expect(decoded.moveTarget?.x).toBeCloseTo(2450, 0);
+		expect(decoded.moveTarget?.y).toBeCloseTo(1830, 0);
 
 		const bad = new Uint8Array(buf.slice(0));
 		bad[0] = PROTO_VERSION + 1;
