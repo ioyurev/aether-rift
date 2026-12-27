@@ -9,13 +9,13 @@ function readBuildHash(): string {
 	}
 }
 
-const buildTimeUtc = `${new Date().toISOString().replace("T", " ").slice(0, 16)} UTC`;
+const buildTimeIso = new Date().toISOString();
 
 export default defineConfig({
 	base: "./",
 	define: {
 		__BUILD_HASH__: JSON.stringify(readBuildHash()),
-		__BUILD_TIME__: JSON.stringify(buildTimeUtc),
+		__BUILD_TIME__: JSON.stringify(buildTimeIso),
 	},
 	test: {
 		include: ["tests/**/*.test.ts"],

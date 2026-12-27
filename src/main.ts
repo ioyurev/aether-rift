@@ -889,12 +889,26 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		createElement("h2", undefined, strings.rotateTitle),
 		createElement("p", undefined, strings.rotateHint),
 	);
-	const buildTime = typeof __BUILD_TIME__ !== "undefined" ? __BUILD_TIME__ : "";
+	const rawBuildTime =
+		typeof __BUILD_TIME__ !== "undefined" ? __BUILD_TIME__ : "";
+	const localBuildTime = (() => {
+		if (!rawBuildTime) {
+			return "";
+		}
+		const d = new Date(rawBuildTime);
+		if (Number.isNaN(d.getTime())) {
+			return rawBuildTime;
+		}
+		return d.toLocaleString("ru-RU", {
+			dateStyle: "short",
+			timeStyle: "short",
+		});
+	})();
 	const buildMeta = createElement(
 		"div",
 		"hub-build-meta",
-		buildTime
-			? `Сборка ${localBuildHash} · ${buildTime}`
+		localBuildTime
+			? `Сборка ${localBuildHash} · ${localBuildTime}`
 			: `Сборка ${localBuildHash}`,
 	);
 	hub.append(bgCanvas, vignette, topIcons, hero, actions, buildMeta);
