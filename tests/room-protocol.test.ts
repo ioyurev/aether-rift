@@ -62,10 +62,12 @@ describe("Canonical 10-slot pre-match P2P room", () => {
 		);
 		expect(normalizeRelayBaseUrl("   ")).toBe("");
 		expect(DEFAULT_RELAY_URL).toMatch(
-			/^https:\/\/functions\.yandexcloud\.net\//,
+			/^https:\/\/.*\.apigw\.yandexcloud\.net$/,
 		);
-		expect(supportsWsRelay(DEFAULT_RELAY_URL)).toBe(false);
-		expect(supportsWsRelay("https://d5d1234.apigw.yandexcloud.net")).toBe(true);
+		expect(supportsWsRelay(DEFAULT_RELAY_URL)).toBe(true);
+		expect(
+			supportsWsRelay("https://functions.yandexcloud.net/d4e1234567890"),
+		).toBe(false);
 		expect(supportsWsRelay("https://relay.example.com")).toBe(true);
 	});
 });

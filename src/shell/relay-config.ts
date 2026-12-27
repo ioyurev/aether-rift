@@ -1,7 +1,10 @@
-const LEGACY_RELAY_URL_KEY = "aether_rift_relay_url_v1";
-const RELAY_URL_KEY = "aether_rift_relay_url_v2";
+const LEGACY_RELAY_URL_KEYS = [
+	"aether_rift_relay_url_v1",
+	"aether_rift_relay_url_v2",
+];
+const RELAY_URL_KEY = "aether_rift_relay_url_v3";
 export const DEFAULT_RELAY_URL =
-	"https://functions.yandexcloud.net/d4e181s6o1g8vrfivq6k";
+	"https://d5d9koc54h1hjglkvels.pzzsjmlr.apigw.yandexcloud.net";
 
 export function supportsWsRelay(relayBaseUrl: string): boolean {
 	const clean = normalizeRelayBaseUrl(relayBaseUrl);
@@ -32,8 +35,10 @@ export function loadSavedRelayUrl(): string {
 				return clean;
 			}
 		}
-		if (window.localStorage.getItem(LEGACY_RELAY_URL_KEY) !== null) {
-			window.localStorage.removeItem(LEGACY_RELAY_URL_KEY);
+		for (const legacyKey of LEGACY_RELAY_URL_KEYS) {
+			if (window.localStorage.getItem(legacyKey) !== null) {
+				window.localStorage.removeItem(legacyKey);
+			}
 		}
 		const stored = window.localStorage.getItem(RELAY_URL_KEY);
 		if (stored === "off") {

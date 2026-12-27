@@ -23,6 +23,46 @@ export class WsRoomRelay {
 		}
 	}
 
+	private handleTextFrame(
+		raw: string,
+		peerId: string,
+		handlers: WsRelayHandlers,
+	): void {
+		if (!raw) {
+			return;
+		}
+		try {
+			const msg = JSON.parse(raw) as Record<string, unknown>;
+			if (msg.kind === "sys_pong") {
+				return;
+			}
+			if (msg.kind === "sys_welcome" && Array.isArray(msg.peers)) {
+				for (const p of msg.peers) {
+					if (typeof p === "string" && p !== peerId && !this.peers.has(p)) {
+						this.peers.add(p);
+						handlers.onPeerJoin(p);
+					}
+				}
+			} else if (msg.kind === "sys_join" && typeof msg.peerId === "string") {
+				if (msg.peerId !== peerId) {
+					this.peers.add(msg.peerId);
+					handlers.onPeerJoin(msg.peerId);
+				}
+			} else if (msg.kind === "sys_leave" && typeof msg.peerId === "string") {
+				this.peers.delete(msg.peerId);
+				handlers.onPeerLeave(msg.peerId);
+			} else if (
+				msg.kind === "room" &&
+				typeof msg.from === "string" &&
+				typeof msg.payload === "string"
+			) {
+				handlers.onRoomMessage(msg.from, msg.payload);
+			}
+		} catch {
+			// ignore malformed relay packet
+		}
+	}
+
 	isConnected(): boolean {
 		return this.connected && this.ws?.readyState === WebSocket.OPEN;
 	}
@@ -74,42 +114,18 @@ export class WsRoomRelay {
 				return;
 			}
 			if (ev.data instanceof ArrayBuffer) {
-				handlers.onBinary(ev.data);
+				const bytes = new Uint8Array(ev.data);
+				if (bytes[0] !== 0x7b) {
+					handlers.onBinary(ev.data);
+					return;
+				}
+				this.handleTextFrame(new TextDecoder().decode(bytes), peerId, handlers);
 				return;
 			}
 			if (typeof ev.data !== "string" || !ev.data) {
 				return;
 			}
-			try {
-				const msg = JSON.parse(ev.data) as Record<string, unknown>;
-				if (msg.kind === "sys_pong") {
-					return;
-				}
-				if (msg.kind === "sys_welcome" && Array.isArray(msg.peers)) {
-					for (const p of msg.peers) {
-						if (typeof p === "string" && p !== peerId && !this.peers.has(p)) {
-							this.peers.add(p);
-							handlers.onPeerJoin(p);
-						}
-					}
-				} else if (msg.kind === "sys_join" && typeof msg.peerId === "string") {
-					if (msg.peerId !== peerId) {
-						this.peers.add(msg.peerId);
-						handlers.onPeerJoin(msg.peerId);
-					}
-				} else if (msg.kind === "sys_leave" && typeof msg.peerId === "string") {
-					this.peers.delete(msg.peerId);
-					handlers.onPeerLeave(msg.peerId);
-				} else if (
-					msg.kind === "room" &&
-					typeof msg.from === "string" &&
-					typeof msg.payload === "string"
-				) {
-					handlers.onRoomMessage(msg.from, msg.payload);
-				}
-			} catch {
-				// ignore malformed relay packet
-			}
+			this.handleTextFrame(ev.data, peerId, handlers);
 		});
 
 		sock.addEventListener("error", () => {
