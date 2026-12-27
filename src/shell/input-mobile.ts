@@ -257,6 +257,25 @@ export class MobileInputController {
 		this.pendingRecall = true;
 	}
 
+	peekAim(): AimPreview {
+		return this.activeAim
+			? {
+					active: true,
+					dir: this.activeAim.dir,
+					range: this.activeAim.range,
+					radius: this.activeAim.radius,
+					cancelled: this.activeAim.cancelled,
+					shape: this.activeAim.shape,
+				}
+			: {
+					active: false,
+					dir: { x: 0, y: 0 },
+					range: 0,
+					radius: 0,
+					cancelled: false,
+				};
+	}
+
 	sync(player: ChampionState): void {
 		if (player.deadTimer > 0 || player.recallRemaining > 0) {
 			this.autoAttackActive = false;

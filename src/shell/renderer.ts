@@ -154,6 +154,58 @@ export class ArenaRenderer {
 		return this.camClient;
 	}
 
+	renderMenuBackdrop(state: GameState, world: WorldState, dt: number): void {
+		this.animTime += dt;
+		const t = this.animTime * 0.14;
+		this.camClient = {
+			x: MAP_SIZE * 0.5 + Math.sin(t) * 620,
+			y: MAP_SIZE * 0.5 + Math.cos(t * 0.8) * 520,
+		};
+		const ctx = this.ctx;
+		const zoom = Math.max(
+			0.42,
+			Math.min(0.75, Math.min(this.width / 1500, this.height / 820)),
+		);
+		ctx.fillStyle = "#0b1018";
+		ctx.fillRect(0, 0, this.width, this.height);
+		ctx.save();
+		ctx.translate(this.width * 0.5, this.height * 0.5);
+		ctx.scale(zoom, zoom);
+		ctx.translate(-this.camClient.x, -this.camClient.y);
+		ctx.drawImage(this.staticMap, 0, 0, MAP_SIZE, MAP_SIZE);
+		ctx.strokeStyle = `rgba(110, 232, 245, ${0.14 + 0.06 * Math.sin(this.animTime * 2.2)})`;
+		ctx.lineWidth = 42;
+		ctx.setLineDash([48, 86]);
+		ctx.lineDashOffset = -this.animTime * 38;
+		ctx.beginPath();
+		ctx.moveTo(420, 420);
+		ctx.lineTo(MAP_SIZE - 420, MAP_SIZE - 420);
+		ctx.stroke();
+		ctx.setLineDash([]);
+		for (const fTeam of ["blue", "red"] as const) {
+			const f = FOUNTAINS[fTeam];
+			ctx.fillStyle =
+				fTeam === "blue" ? "rgba(56, 152, 240, 0.2)" : "rgba(232, 86, 86, 0.2)";
+			ctx.beginPath();
+			ctx.arc(f.pos.x, f.pos.y, f.radius, 0, Math.PI * 2);
+			ctx.fill();
+		}
+		for (const tw of state.towers) {
+			drawTowerStructure(
+				ctx,
+				tw,
+				tw.pos,
+				tw.team === "blue",
+				this.animTime,
+				false,
+			);
+		}
+		for (const jm of world.monsters) {
+			drawJungleUnit(ctx, jm, jm.pos, this.animTime);
+		}
+		ctx.restore();
+	}
+
 	spawnClickMarker(worldPos: Vec2): void {
 		this.clickMarkers.push({
 			worldPos: { x: worldPos.x, y: worldPos.y },

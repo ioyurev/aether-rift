@@ -99,54 +99,61 @@ function createElement<K extends keyof HTMLElementTagNameMap>(
 }
 
 function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
-	let selectedSpec = "thorn";
-	let selectedKeystone: KeystoneId =
-		CHAMPION_DEFAULT_KEYSTONE.thorn ?? "sustained";
+	const LAST_HERO_KEY = "aether_rift_last_hero_v1";
+	const allHeroIds = [
+		"thorn",
+		"raven",
+		"kaelin",
+		"gromgar",
+		"solaris",
+		"morvena",
+		"veyra",
+		"zir",
+		"bastion",
+		"lira",
+	];
+	let selectedSpec: string | null = null;
+	try {
+		const saved = window.localStorage.getItem(LAST_HERO_KEY);
+		if (saved && allHeroIds.includes(saved)) {
+			selectedSpec = saved;
+		}
+	} catch {
+		// ignore storage errors
+	}
+	const saveLastHero = (id: string): void => {
+		try {
+			window.localStorage.setItem(LAST_HERO_KEY, id);
+		} catch {
+			// ignore storage errors
+		}
+	};
+	let selectedKeystone: KeystoneId = selectedSpec
+		? (CHAMPION_DEFAULT_KEYSTONE[selectedSpec] ?? "sustained")
+		: "sustained";
 	let selectedSpell2: SummonerSpellId = "heal";
 
 	const hub = createElement("main", "hub-screen");
 	const bgCanvas = createElement("canvas", "hub-bg");
 	const vignette = createElement("div", "hub-vignette");
+	const bgRenderer = new ArenaRenderer(bgCanvas);
+	const bgState = createMatchState([]);
+	const bgWorld = createWorldState();
+	let bgLastTs = performance.now();
 	let bgRaf = 0;
+	const onBgResize = (): void => bgRenderer.resize();
+	window.addEventListener("resize", onBgResize);
 	const drawBg = (ts: number): void => {
-		const w = Math.max(320, window.innerWidth);
-		const h = Math.max(240, window.innerHeight);
-		if (bgCanvas.width !== w || bgCanvas.height !== h) {
-			bgCanvas.width = w;
-			bgCanvas.height = h;
-		}
-		const ctx = bgCanvas.getContext("2d");
-		if (ctx) {
-			const t = ts * 0.0005;
-			ctx.fillStyle = "#0e1520";
-			ctx.fillRect(0, 0, w, h);
-			ctx.strokeStyle = "rgba(42, 138, 174, 0.28)";
-			ctx.lineWidth = Math.max(70, h * 0.22);
-			ctx.beginPath();
-			ctx.moveTo(w * 0.05, h * 0.95);
-			ctx.lineTo(w * 0.95, h * 0.05);
-			ctx.stroke();
-			ctx.strokeStyle = "rgba(110, 224, 245, 0.22)";
-			ctx.lineWidth = 10;
-			ctx.setLineDash([28, 42]);
-			ctx.lineDashOffset = -t * 90;
-			ctx.stroke();
-			ctx.setLineDash([]);
-			for (let i = 0; i < 20; i += 1) {
-				const px = ((i * 197 + t * 26 * (1 + (i % 3))) % (w + 40)) - 20;
-				const py = ((i * 131 + Math.sin(t + i) * 32) % (h + 40)) - 20;
-				ctx.fillStyle =
-					i % 2 === 0
-						? "rgba(124, 210, 255, 0.35)"
-						: "rgba(242, 201, 107, 0.28)";
-				ctx.beginPath();
-				ctx.arc(px, py, 2.5 + (i % 3), 0, Math.PI * 2);
-				ctx.fill();
-			}
-		}
+		const dt = Math.min(0.1, (ts - bgLastTs) / 1000);
+		bgLastTs = ts;
+		bgRenderer.renderMenuBackdrop(bgState, bgWorld, dt);
 		bgRaf = requestAnimationFrame(drawBg);
 	};
 	bgRaf = requestAnimationFrame(drawBg);
+	const stopBg = (): void => {
+		cancelAnimationFrame(bgRaf);
+		window.removeEventListener("resize", onBgResize);
+	};
 
 	const wrapModal = (titleText: string, content: HTMLElement): HTMLElement => {
 		const modal = createElement("section", "hub-modal");
@@ -231,7 +238,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		}
 		roomState.started = true;
 		roomPanel.root.hidden = true;
-		cancelAnimationFrame(bgRaf);
+		stopBg();
 		const participants = buildMatchParticipantsFromRoom(roomState);
 		const mySlot =
 			roomState.slots.find((s) => s.peerId === myPeerId) ?? roomState.slots[0];
@@ -412,13 +419,14 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			netCloseReason = null;
 			netRttMs = 0;
 			myPeerId = trystero.getSelfId();
+			const heroForRoom = selectedSpec ?? "thorn";
 			if (link.role === "host") {
 				roomState = createRoomState(code, myPeerId, false);
 				assignPeerToFreeSlot(
 					roomState,
 					myPeerId,
 					playerNick,
-					selectedSpec,
+					heroForRoom,
 					selectedKeystone,
 					selectedSpell2,
 				);
@@ -430,7 +438,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 					JSON.stringify({
 						kind: "join",
 						nick: playerNick,
-						specId: selectedSpec,
+						specId: heroForRoom,
 						keystone: selectedKeystone,
 						spell2: selectedSpell2,
 					}),
@@ -470,7 +478,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			}
 		},
 		onConnected: (link) => {
-			cancelAnimationFrame(bgRaf);
+			stopBg();
 			activeLink = link;
 			netCloseReason = null;
 			netRttMs = 0;
@@ -478,7 +486,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			startMatch(
 				root,
 				strings,
-				selectedSpec,
+				selectedSpec ?? "thorn",
 				assignedTeam,
 				selectedKeystone,
 				selectedSpell2,
@@ -521,46 +529,97 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		p2pModal.hidden = false;
 	}
 
+	const showcaseRow = createElement("div", "hub-showcase");
+	const prevHeroBtn = createElement("button", "hub-nav-arrow", "‹");
+	prevHeroBtn.type = "button";
+	prevHeroBtn.setAttribute("aria-label", "Предыдущий чемпион");
+	const nextHeroBtn = createElement("button", "hub-nav-arrow", "›");
+	nextHeroBtn.type = "button";
+	nextHeroBtn.setAttribute("aria-label", "Следующий чемпион");
+
 	const emblemBtn = createElement("button", "hub-emblem-btn");
 	emblemBtn.type = "button";
+	const playBtn = createElement(
+		"button",
+		"btn btn-primary hub-play-btn",
+		"Играть",
+	);
+	playBtn.type = "button";
+
 	const syncEmblem = (): void => {
+		if (!selectedSpec) {
+			const meta = createElement("div", "hub-emblem-meta");
+			meta.append(
+				createElement("strong", undefined, "Выберите чемпиона"),
+				createElement("span", undefined, "Нажмите, чтобы открыть список ›"),
+			);
+			emblemBtn.replaceChildren(createIcon("r", 34), meta);
+			playBtn.textContent = "Выбрать героя";
+			return;
+		}
 		const spec = getChampionSpec(selectedSpec);
+		const lore = CHAMPION_LORE[selectedSpec];
 		const meta = createElement("div", "hub-emblem-meta");
 		meta.append(
 			createElement("strong", undefined, spec.name),
-			createElement("span", undefined, "Характеристики и умения ›"),
+			createElement(
+				"span",
+				undefined,
+				lore?.epithet ?? "Характеристики и умения ›",
+			),
 		);
-		emblemBtn.replaceChildren(createChampionEmblem(spec, 44), meta);
+		emblemBtn.replaceChildren(createChampionEmblem(spec, 50), meta);
+		playBtn.textContent = "Играть";
 	};
 
+	const stepHero = (delta: number): void => {
+		const idx = selectedSpec ? allHeroIds.indexOf(selectedSpec) : -1;
+		const nextIdx = (idx + delta + allHeroIds.length) % allHeroIds.length;
+		const nextId = allHeroIds[nextIdx];
+		if (!nextId) {
+			return;
+		}
+		selectedSpec = nextId;
+		selectedKeystone = CHAMPION_DEFAULT_KEYSTONE[nextId] ?? "sustained";
+		saveLastHero(nextId);
+		syncEmblem();
+	};
+	prevHeroBtn.addEventListener("click", () => stepHero(-1));
+	nextHeroBtn.addEventListener("click", () => stepHero(1));
+	showcaseRow.append(prevHeroBtn, emblemBtn, nextHeroBtn);
+
 	const champOverlay = new ChampionOverlay({
-		initialSpecId: selectedSpec,
+		initialSpecId: selectedSpec ?? "thorn",
 		initialKeystone: selectedKeystone,
 		initialSpell2: selectedSpell2,
 		onApply: (specId, keystone, spell2) => {
 			selectedSpec = specId;
 			selectedKeystone = keystone;
 			selectedSpell2 = spell2;
+			saveLastHero(specId);
 			syncEmblem();
 		},
 	});
 	emblemBtn.addEventListener("click", () => champOverlay.open());
 	syncEmblem();
 
-	const topIcons = createElement("div", "hub-top-icons");
+	const topIcons = createElement("nav", "hub-top-bar");
 	const makeHubIcon = (
 		icon: string,
 		label: string,
 		onClick: () => void,
 	): HTMLButtonElement => {
-		const b = createElement("button", "hud-icon-btn");
+		const b = createElement("button", "hud-icon-btn hub-icon-btn");
 		b.type = "button";
 		b.setAttribute("aria-label", label);
+		b.title = label;
 		b.append(createIcon(icon, 18));
 		b.addEventListener("click", onClick);
 		return b;
 	};
-	topIcons.append(
+	const topBrand = createElement("span", "hub-top-brand", strings.appTitle);
+	const topTools = createElement("div", "hub-top-tools");
+	topTools.append(
 		makeHubIcon("settings", "Настройки", () => {
 			audioModal.hidden = false;
 		}),
@@ -575,23 +634,22 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			}
 		}),
 	);
+	topIcons.append(topBrand, topTools);
 
 	const hero = createElement("div", "hub-hero");
 	hero.append(
 		createElement("h1", undefined, strings.appTitle),
 		createElement("p", "hub-tagline", "Веб-MOBA 5v5 без сервера"),
-		emblemBtn,
+		showcaseRow,
 	);
 
 	const actions = createElement("div", "hub-actions");
-	const playBtn = createElement(
-		"button",
-		"btn btn-primary hub-play-btn",
-		"Играть",
-	);
-	playBtn.type = "button";
 	playBtn.addEventListener("click", () => {
-		cancelAnimationFrame(bgRaf);
+		if (!selectedSpec) {
+			champOverlay.open();
+			return;
+		}
+		stopBg();
 		const assignedTeam: Team = Math.random() < 0.5 ? "blue" : "red";
 		startMatch(
 			root,
@@ -1089,37 +1147,45 @@ function startMatch(
 		acc += dt;
 
 		mobileInput.sync(player);
-		const m = mobileInput.consume(player);
-		const d = desktopInput.consume(player);
-
-		if (d.stopNow) {
-			player.path = [];
-		}
-		const cmd: PlayerCommand = {
-			championId: player.id,
-			moveDir: m.moveDir,
-			moveTarget: d.moveTarget,
-			attackPressed:
-				m.attackPressed ||
-				d.attackPressed ||
-				(resolveIsDesktopUi(gameplaySettings.uiMode) && d.autoAcquire),
-			focusPreference: m.focusPreference,
-			castSlot: m.castSlot ?? d.castSlot ?? pcCastSlot,
-			castDir: m.castDir ?? d.castDir,
-			castPos: d.castPos,
-			summonerIndex: m.summonerIndex ?? d.summonerIndex ?? pcSummoner,
-			recall: m.recall || d.recall || pcRecall,
-			levelUpSlot: m.levelUpSlot ?? d.levelUpSlot ?? pcLevelSlot,
+		let lastTickCmd: PlayerCommand = { championId: player.id };
+		let latestAim = mobileInput.peekAim?.() ?? {
+			active: false,
+			dir: { x: 0, y: 0 },
+			range: 0,
+			radius: 0,
+			cancelled: false,
 		};
-		pcCastSlot = undefined;
-		pcLevelSlot = undefined;
-		pcSummoner = undefined;
-		pcRecall = false;
 
-		if (p2p?.link.role === "client") {
-			netSendAcc += dt;
-			if (netSendAcc >= 0.05) {
-				netSendAcc = 0;
+		while (acc >= SIM_TICK_DT) {
+			const m = mobileInput.consume(player);
+			const d = desktopInput.consume(player);
+			latestAim = m.aimPreview.active ? m.aimPreview : d.aimPreview;
+			if (d.stopNow) {
+				player.path = [];
+			}
+			const cmd: PlayerCommand = {
+				championId: player.id,
+				moveDir: m.moveDir,
+				moveTarget: d.moveTarget,
+				attackPressed:
+					m.attackPressed ||
+					d.attackPressed ||
+					(resolveIsDesktopUi(gameplaySettings.uiMode) && d.autoAcquire),
+				focusPreference: m.focusPreference,
+				castSlot: m.castSlot ?? d.castSlot ?? pcCastSlot,
+				castDir: m.castDir ?? d.castDir,
+				castPos: d.castPos,
+				summonerIndex: m.summonerIndex ?? d.summonerIndex ?? pcSummoner,
+				recall: m.recall || d.recall || pcRecall,
+				levelUpSlot: m.levelUpSlot ?? d.levelUpSlot ?? pcLevelSlot,
+			};
+			lastTickCmd = cmd;
+			pcCastSlot = undefined;
+			pcLevelSlot = undefined;
+			pcSummoner = undefined;
+			pcRecall = false;
+
+			if (p2p?.link.role === "client") {
 				netSeq = (netSeq + 1) & 0xffff;
 				p2p.link.send(
 					encodeClientInput({
@@ -1134,11 +1200,6 @@ function startMatch(
 						levelUpSlot: cmd.levelUpSlot,
 					}),
 				);
-			}
-		}
-
-		while (acc >= SIM_TICK_DT) {
-			if (p2p?.link.role === "client") {
 				if (p2p.getCloseReason()) {
 					state.phase = "ended";
 				}
@@ -1242,11 +1303,11 @@ function startMatch(
 			peerPings[remotePeerChampId] = rtt;
 		}
 		const camPos = renderer.getCameraClientPos();
-		if (cmd.castSlot) {
-			const ab = getChampionSpec(player.specId).abilities[cmd.castSlot];
+		if (lastTickCmd.castSlot) {
+			const ab = getChampionSpec(player.specId).abilities[lastTickCmd.castSlot];
 			if (
-				player.abilityLevels[cmd.castSlot] > 0 &&
-				player.abilityCooldowns[cmd.castSlot] <= 0.05 &&
+				player.abilityLevels[lastTickCmd.castSlot] > 0 &&
+				player.abilityCooldowns[lastTickCmd.castSlot] <= 0.05 &&
 				player.mana >= ab.manaCost
 			) {
 				appAudio.unlock();
@@ -1255,8 +1316,8 @@ function startMatch(
 				lastCombatTime = state.time;
 			}
 		} else if (
-			cmd.summonerIndex !== undefined &&
-			player.summonerCooldowns[cmd.summonerIndex] <= 0.05
+			lastTickCmd.summonerIndex !== undefined &&
+			player.summonerCooldowns[lastTickCmd.summonerIndex] <= 0.05
 		) {
 			appAudio.unlock();
 			const cp = toClientCoords(player.pos, player.team);
@@ -1273,7 +1334,7 @@ function startMatch(
 					fp.y - camPos.y,
 				);
 			}
-			if (cmd.attackPressed) {
+			if (lastTickCmd.attackPressed) {
 				lastCombatTime = state.time;
 			}
 		}
@@ -1384,15 +1445,14 @@ function startMatch(
 			appAudio.setMusicMood(tense ? "combat" : "lane");
 		}
 		const teamSignals = getActiveTeamSignals(signals, player.team);
-		const activeAim = m.aimPreview.active ? m.aimPreview : d.aimPreview;
 		renderer.render(
 			state,
 			world,
 			vision,
 			teamSignals,
 			player,
-			activeAim,
-			Boolean(cmd.attackPressed),
+			latestAim,
+			Boolean(lastTickCmd.attackPressed),
 			dt,
 			gameplaySettings,
 		);

@@ -154,7 +154,7 @@ export class DesktopInputController {
 
 	consume(player: ChampionState): DesktopInputResult {
 		const now = performance.now();
-		if (this.rightHeld && !this.pendingMove && now - this.lastHeldEmit >= 90) {
+		if (this.rightHeld && !this.pendingMove && now - this.lastHeldEmit >= 55) {
 			this.pendingMove = { ...this.cursorScreen };
 			this.lastHeldEmit = now;
 		}
