@@ -67,6 +67,7 @@ export class ArenaRenderer {
 	private readonly minimapPad = 10;
 	private camClient: Vec2 = { x: 240, y: 3760 };
 	private minimapPeek: Vec2 | null = null;
+	private spectateId: string | null = null;
 	private lastHp = new Map<string, number>();
 	private lastGold = new Map<string, number>();
 	private hitFlash = new Map<string, number>();
@@ -166,6 +167,10 @@ export class ArenaRenderer {
 
 	clearMinimapPeek(): void {
 		this.minimapPeek = null;
+	}
+
+	setSpectateTarget(id: string | null): void {
+		this.spectateId = id;
 	}
 
 	getCameraClientPos(): Vec2 {
@@ -478,11 +483,28 @@ export class ArenaRenderer {
 		this.buildFogMask(state, vision, viewerTeam);
 
 		const playerSmoothWorld = this.getSmoothPos(player.id, player.pos, dt);
+		const spectateChamp =
+			player.deadTimer > 0 && this.spectateId
+				? state.champions.find(
+						(c) =>
+							c.id === this.spectateId &&
+							c.team === player.team &&
+							c.deadTimer <= 0,
+					)
+				: undefined;
+		const camFocusWorld = spectateChamp
+			? (this.smoothPos.get(spectateChamp.id) ?? spectateChamp.pos)
+			: playerSmoothWorld;
 		const targetCam = this.minimapPeek
 			? this.minimapPeek
 			: (() => {
-					const base = toClientCoords(playerSmoothWorld, viewerTeam);
-					if (settings.aimCameraShift && aim.active && !aim.cancelled) {
+					const base = toClientCoords(camFocusWorld, viewerTeam);
+					if (
+						!spectateChamp &&
+						settings.aimCameraShift &&
+						aim.active &&
+						!aim.cancelled
+					) {
 						return { x: base.x + aim.dir.x * 110, y: base.y + aim.dir.y * 110 };
 					}
 					return base;
@@ -980,19 +1002,32 @@ export class ArenaRenderer {
 		const k = s / MAP_SIZE;
 
 		ctx.save();
-		ctx.fillStyle = "rgba(13, 19, 28, 0.92)";
+		ctx.fillStyle = "#0e1520";
 		ctx.fillRect(x0, y0, s, s);
+		// Draw exact full baked terrain landscape onto minimap (rotated 180° for Red team)
+		ctx.save();
+		ctx.translate(x0, y0);
+		if (viewerTeam === "red") {
+			ctx.translate(s, s);
+			ctx.rotate(Math.PI);
+		}
+		ctx.drawImage(this.staticMap, 0, 0, s, s);
+		ctx.restore();
+		// Relative blue/red fountains on minimap
+		for (const fTeam of ["blue", "red"] as const) {
+			const fp = toClientCoords(FOUNTAINS[fTeam].pos, viewerTeam);
+			ctx.fillStyle =
+				fTeam === viewerTeam
+					? "rgba(78, 168, 222, 0.65)"
+					: "rgba(224, 108, 117, 0.65)";
+			ctx.beginPath();
+			ctx.arc(x0 + fp.x * k, y0 + fp.y * k, 4.5, 0, Math.PI * 2);
+			ctx.fill();
+		}
 		ctx.drawImage(this.fogCanvas, x0, y0, s, s);
 		ctx.strokeStyle = "#3a4c64";
 		ctx.lineWidth = 1.5;
 		ctx.strokeRect(x0, y0, s, s);
-
-		ctx.strokeStyle = "rgba(70, 186, 214, 0.35)";
-		ctx.lineWidth = 5;
-		ctx.beginPath();
-		ctx.moveTo(x0 + 10, y0 + 10);
-		ctx.lineTo(x0 + s - 10, y0 + s - 10);
-		ctx.stroke();
 
 		for (const m of visibleMinions) {
 			const p = toClientCoords(this.smoothPos.get(m.id) ?? m.pos, viewerTeam);

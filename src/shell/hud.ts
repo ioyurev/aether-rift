@@ -20,6 +20,7 @@ interface HudCallbacks {
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
 	readonly onSummonRam: () => void;
+	readonly onSpectateStep: (delta: number) => void;
 	readonly onEmitPing: (kind: SignalKind, text: string) => void;
 	readonly onSurrender: () => void;
 }
@@ -29,6 +30,8 @@ export class MatchHud {
 	private readonly chatFeed: HTMLDivElement;
 	private readonly bannerEl: HTMLDivElement;
 	private readonly buffsEl: HTMLDivElement;
+	private readonly spectateBar: HTMLDivElement;
+	private readonly spectateLabel: HTMLSpanElement;
 	private bannerUntilMs = 0;
 	private readonly ramBtn: HTMLButtonElement;
 	private readonly quickBuyBtn: HTMLButtonElement;
@@ -247,11 +250,27 @@ export class MatchHud {
 		this.buffsEl = document.createElement("div");
 		this.buffsEl.className = "buffs-strip mob-buffs-strip";
 		this.buffsEl.hidden = true;
+		this.spectateBar = document.createElement("div");
+		this.spectateBar.className = "spectate-bar";
+		this.spectateBar.hidden = true;
+		const prevSpec = document.createElement("button");
+		prevSpec.type = "button";
+		prevSpec.className = "hud-chip-btn";
+		prevSpec.textContent = "‹";
+		prevSpec.addEventListener("click", () => callbacks.onSpectateStep(-1));
+		this.spectateLabel = document.createElement("span");
+		const nextSpec = document.createElement("button");
+		nextSpec.type = "button";
+		nextSpec.className = "hud-chip-btn";
+		nextSpec.textContent = "›";
+		nextSpec.addEventListener("click", () => callbacks.onSpectateStep(1));
+		this.spectateBar.append(prevSpec, this.spectateLabel, nextSpec);
 		this.chatFeed = document.createElement("div");
 		this.chatFeed.className = "chat-feed";
 		this.root.append(
 			top,
 			this.bannerEl,
+			this.spectateBar,
 			this.buffsEl,
 			bottom,
 			shopBar,
@@ -299,7 +318,12 @@ export class MatchHud {
 		allOwnedItems: Readonly<Record<string, readonly string[]>> = {},
 		hasRamCharge = false,
 		world?: WorldState,
+		spectateName: string | null = null,
 	): void {
+		this.spectateBar.hidden = player.deadTimer <= 0 || !spectateName;
+		if (!this.spectateBar.hidden && spectateName) {
+			this.spectateLabel.textContent = `Следить: ${spectateName} (${Math.ceil(player.deadTimer)} с)`;
+		}
 		if (world) {
 			const enemyTeam = player.team === "blue" ? "red" : "blue";
 			const ab = world.teamBuffs[player.team];
@@ -459,27 +483,69 @@ export class MatchHud {
 			const allowed = canSurrender(state.time);
 			this.surrenderBtn.disabled = !allowed;
 			this.surrenderBtn.textContent = allowed ? "Сдаться" : "Сдаться (с 5:00)";
-			const rows = state.champions.map((c) => {
-				const isAlly = c.team === player.team;
-				const row = document.createElement("div");
-				row.className = isAlly ? "sb-row sb-ally" : "sb-row sb-enemy";
-				const pingVal = peerPings[c.id];
-				const pingText = pingVal !== undefined ? `${pingVal} мс` : "Бот";
-				const heroName = getChampionSpec(c.specId).name;
-				const items = allOwnedItems[c.id] ?? [];
-				const textNode = document.createTextNode(
-					`${isAlly ? FACTIONS_LORE.ally : FACTIONS_LORE.enemy} · ${heroName} · Ур.${c.level} · ${c.kills}/${c.deaths}/${c.assists} · ${c.cs} CS · ${Math.floor(c.gold)} g · ${pingText}`,
-				);
-				row.replaceChildren(
-					textNode,
-					...items.map((id) => createItemIcon(id, 16)),
-				);
-				return row;
-			});
+			const buildTeamTable = (
+				team: "blue" | "red",
+				title: string,
+			): HTMLTableElement => {
+				const tbl = document.createElement("table");
+				tbl.className =
+					team === player.team ? "sb-table is-ally" : "sb-table is-enemy";
+				const thead = document.createElement("thead");
+				const hrow = document.createElement("tr");
+				for (const col of [
+					title,
+					"Ур.",
+					"K/D/A",
+					"CS",
+					"Золото",
+					"Предметы",
+					"Пинг",
+				]) {
+					const th = document.createElement("th");
+					th.textContent = col;
+					hrow.append(th);
+				}
+				thead.append(hrow);
+				const tbody = document.createElement("tbody");
+				for (const c of state.champions.filter((x) => x.team === team)) {
+					const tr = document.createElement("tr");
+					if (c.id === player.id) {
+						tr.className = "sb-me";
+					}
+					const heroTd = document.createElement("td");
+					heroTd.textContent = getChampionSpec(c.specId).name;
+					const lvlTd = document.createElement("td");
+					lvlTd.className = "num";
+					lvlTd.textContent = String(c.level);
+					const kdaTd = document.createElement("td");
+					kdaTd.className = "num";
+					kdaTd.textContent = `${c.kills}/${c.deaths}/${c.assists}`;
+					const csTd = document.createElement("td");
+					csTd.className = "num";
+					csTd.textContent = String(c.cs);
+					const goldTd = document.createElement("td");
+					goldTd.className = "num gold-pill";
+					goldTd.textContent = `${Math.floor(c.gold)}g`;
+					const itemsTd = document.createElement("td");
+					itemsTd.className = "sb-items-cell";
+					const items = allOwnedItems[c.id] ?? [];
+					itemsTd.append(...items.map((id) => createItemIcon(id, 18)));
+					const pingTd = document.createElement("td");
+					pingTd.className = "num";
+					const pv = peerPings[c.id];
+					pingTd.textContent = pv !== undefined ? `${pv} мс` : "Бот";
+					tr.append(heroTd, lvlTd, kdaTd, csTd, goldTd, itemsTd, pingTd);
+					tbody.append(tr);
+				}
+				tbl.append(thead, tbody);
+				return tbl;
+			};
+			const enemyTeam = player.team === "blue" ? "red" : "blue";
 			this.scoreboard.replaceChildren(
 				timeline,
 				epicStrip,
-				...rows,
+				buildTeamTable(player.team, FACTIONS_LORE.ally),
+				buildTeamTable(enemyTeam, FACTIONS_LORE.enemy),
 				this.surrenderBtn,
 			);
 		}

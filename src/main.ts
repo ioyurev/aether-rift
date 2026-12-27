@@ -964,6 +964,7 @@ function startMatch(
 		}),
 	);
 	matchSettingsModal.append(msCard);
+	let spectateIdx = 0;
 	let prevFxCount = 0;
 	let prevEventCount = 0;
 	let prevAliveEpics = world.monsters.filter(
@@ -1008,6 +1009,15 @@ function startMatch(
 		onSummonRam: () => {
 			if (summonVoidRam(world, player, "mid")) {
 				hud.showBanner("Таран Бездны призван на центр!");
+			}
+		},
+		onSpectateStep: (delta) => {
+			const aliveAllies = state.champions.filter(
+				(c) => c.team === player.team && c.id !== player.id && c.deadTimer <= 0,
+			);
+			if (aliveAllies.length > 0) {
+				spectateIdx =
+					(spectateIdx + delta + aliveAllies.length) % aliveAllies.length;
 			}
 		},
 		onEmitPing: (kind, text) => {
@@ -1459,6 +1469,19 @@ function startMatch(
 			appAudio.setMusicMood(tense ? "combat" : "lane");
 		}
 		const teamSignals = getActiveTeamSignals(signals, player.team);
+		const aliveAllies = state.champions.filter(
+			(c) => c.team === player.team && c.id !== player.id && c.deadTimer <= 0,
+		);
+		let spectateName: string | null = null;
+		if (player.deadTimer > 0 && aliveAllies.length > 0) {
+			const pick = aliveAllies[spectateIdx % aliveAllies.length];
+			if (pick) {
+				renderer.setSpectateTarget(pick.id);
+				spectateName = getChampionSpec(pick.specId).name;
+			}
+		} else {
+			renderer.setSpectateTarget(null);
+		}
 		renderer.render(
 			state,
 			world,
@@ -1489,6 +1512,7 @@ function startMatch(
 			allOwnedItems,
 			hasRamCharge,
 			world,
+			spectateName,
 		);
 		pcDock.update(player, ownedIds, advice, onFountainNow, world);
 		shop.update(

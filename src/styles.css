@@ -815,9 +815,78 @@ body {
 .hud-chip-btn[hidden],
 .lvl-up-btn[hidden],
 .buffs-strip[hidden],
+.spectate-bar[hidden],
 .ui-tooltip[hidden],
 .ui-tooltip-meta[hidden] {
 	display: none;
+}
+
+.spectate-bar {
+	position: absolute;
+	top: 86px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 36;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 10px;
+	border-radius: 999px;
+	border: 1px solid #4ea8de;
+	background: rgba(12, 18, 28, 0.92);
+	font-size: 12px;
+	color: #eef6ff;
+	pointer-events: auto;
+}
+
+.sb-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+	background: #101722;
+	border-radius: 6px;
+	overflow: hidden;
+}
+
+.sb-table th,
+.sb-table td {
+	padding: 5px 7px;
+	border-bottom: 1px solid #243040;
+	text-align: left;
+	white-space: nowrap;
+}
+
+.sb-table thead th {
+	font-size: 11px;
+	color: #9bb4d0;
+	background: #16202e;
+}
+
+.sb-table.is-ally thead th:first-child {
+	color: #7cc7ff;
+}
+
+.sb-table.is-enemy thead th:first-child {
+	color: #ff8e96;
+}
+
+.sb-table tbody tr:nth-child(even) {
+	background: rgba(255, 255, 255, 0.025);
+}
+
+.sb-table tbody tr.sb-me {
+	background: rgba(242, 201, 107, 0.12);
+}
+
+.sb-table td.num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.sb-items-cell {
+	display: flex;
+	align-items: center;
+	gap: 2px;
 }
 
 .buffs-strip {
