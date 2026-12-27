@@ -1,4 +1,6 @@
 const RELAY_URL_KEY = "aether_rift_relay_url_v1";
+export const DEFAULT_RELAY_URL =
+	"https://aether-rift-relay.redoran050.workers.dev";
 
 export function normalizeRelayBaseUrl(raw: string): string {
 	const trimmed = raw.trim().replace(/\/+$/, "");
@@ -24,11 +26,13 @@ export function loadSavedRelayUrl(): string {
 				return clean;
 			}
 		}
-		return normalizeRelayBaseUrl(
-			window.localStorage.getItem(RELAY_URL_KEY) ?? "",
-		);
+		const stored = window.localStorage.getItem(RELAY_URL_KEY);
+		if (stored !== null) {
+			return normalizeRelayBaseUrl(stored);
+		}
+		return DEFAULT_RELAY_URL;
 	} catch {
-		return "";
+		return DEFAULT_RELAY_URL;
 	}
 }
 

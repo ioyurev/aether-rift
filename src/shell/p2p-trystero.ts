@@ -105,6 +105,18 @@ export class TrysteroRoomConnector {
 		let remoteCandidate: HostCandidate | null = null;
 		let electRetryTimer: number | null = null;
 
+		const hasNonWebRtcWsPeer = (): boolean => {
+			if (!this.wsRelay.isConnected()) {
+				return false;
+			}
+			for (const id of this.wsRelay.getPeers()) {
+				if (!peers.has(id)) {
+					return true;
+				}
+			}
+			return peers.size === 0;
+		};
+
 		const activateWsFallback = (): void => {
 			if (!this.wsRelay.isConnected() || useWsFallback) {
 				return;
@@ -115,7 +127,7 @@ export class TrysteroRoomConnector {
 		};
 
 		room.onError((err) => {
-			if (this.wsRelay.isConnected()) {
+			if (this.wsRelay.isConnected() || handlers.relayUrl) {
 				activateWsFallback();
 				return;
 			}
@@ -127,10 +139,13 @@ export class TrysteroRoomConnector {
 		const self = await room.getSelf();
 		this.selfId = self.peerId;
 		this.sendRoomFn = (json, target) => {
-			if (useWsFallback || (this.wsRelay.isConnected() && peers.size === 0)) {
+			const sendViaWs = target
+				? this.wsRelay.isConnected() && !peers.has(target)
+				: useWsFallback || hasNonWebRtcWsPeer();
+			if (sendViaWs) {
 				this.wsRelay.sendRoomJson(json, target);
 			}
-			if (peers.size > 0) {
+			if (peers.size > 0 && (!target || peers.has(target))) {
 				void roomAction.send(json, target ? { target } : undefined);
 			}
 		};
@@ -152,14 +167,12 @@ export class TrysteroRoomConnector {
 			const link: P2pLink = {
 				role,
 				send: (buf) => {
-					if (
-						useWsFallback ||
-						(this.wsRelay.isConnected() && peers.size === 0)
-					) {
+					if (useWsFallback || hasNonWebRtcWsPeer()) {
 						this.wsRelay.sendBinary(buf);
-						return;
 					}
-					void action.send(buf);
+					if (peers.size > 0) {
+						void action.send(buf);
+					}
 				},
 				close: () => {
 					void this.leave();
@@ -280,6 +293,10 @@ export class TrysteroRoomConnector {
 		if (handlers.relayUrl) {
 			this.wsRelay.connect(handlers.relayUrl, normalized, self.peerId, {
 				onPeerJoin: (peerId) => {
+					if (!peers.has(peerId)) {
+						this.transportMode = peers.size > 0 ? "webrtc-turn" : "ws-relay";
+						handlers.onTransport?.(this.transportMode);
+					}
 					handlers.onPeerJoined?.(peerId);
 					if (!autoElectHost) {
 						openLink(requestedRole);

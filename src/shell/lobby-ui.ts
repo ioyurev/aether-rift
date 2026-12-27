@@ -1,6 +1,7 @@
 import { ManualP2pConnector, type P2pLink } from "./p2p-manual";
 import { type TransportMode, TrysteroRoomConnector } from "./p2p-trystero";
 import {
+	DEFAULT_RELAY_URL,
 	fetchTurnIceServers,
 	loadSavedRelayUrl,
 	saveRelayUrl,
@@ -245,9 +246,10 @@ export class P2pLobbyPanel {
 			const code = roomInput.value.trim().toUpperCase() || generateRoomCode();
 			roomInput.value = code;
 			const relayUrl = saveRelayUrl(relayInput.value);
-			const relayParam = relayUrl
-				? `&relay=${encodeURIComponent(relayUrl)}`
-				: "";
+			const relayParam =
+				relayUrl && relayUrl !== DEFAULT_RELAY_URL
+					? `&relay=${encodeURIComponent(relayUrl)}`
+					: "";
 			const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${code}${relayParam}`;
 			void navigator.clipboard?.writeText(inviteUrl);
 			const auto = autoHostCheck.checked;
