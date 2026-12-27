@@ -460,9 +460,14 @@ export class MobileInputController {
 		}
 
 		for (const idx of [0, 1] as const) {
+			const spellId = player.summonerSpells[idx];
 			const cd = this.spellCdLabels.get(`s${idx}`);
 			const btn = this.summonerButtons[idx];
 			const rem = player.summonerCooldowns[idx];
+			if (btn.dataset.spell !== spellId && cd) {
+				btn.dataset.spell = spellId;
+				btn.replaceChildren(createIcon(spellId, 20), cd);
+			}
 			btn.disabled = isDead || rem > 0.05;
 			if (cd) {
 				cd.hidden = rem <= 0.05;

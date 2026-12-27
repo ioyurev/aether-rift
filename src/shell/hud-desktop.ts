@@ -43,7 +43,9 @@ export class DesktopHudDock {
 	private readonly abilityBtns = new Map<AbilitySlot, HTMLButtonElement>();
 	private readonly abilityCds = new Map<AbilitySlot, HTMLSpanElement>();
 	private readonly abilityLvls = new Map<AbilitySlot, HTMLButtonElement>();
+	private readonly summBtns: [HTMLButtonElement, HTMLButtonElement];
 	private readonly summCds: [HTMLSpanElement, HTMLSpanElement];
+	private readonly renderedSpells: [string, string] = ["", ""];
 	private renderedSpec = "";
 	private currentQuickItem: ItemSpec | null = null;
 
@@ -119,6 +121,7 @@ export class DesktopHudDock {
 		s1cd.hidden = true;
 		s1.append(s1k, s1cd);
 		s1.addEventListener("click", () => callbacks.onSummoner(1));
+		this.summBtns = [s0, s1];
 		this.summCds = [s0cd, s1cd];
 
 		const recBtn = document.createElement("button");
@@ -347,15 +350,22 @@ export class DesktopHudDock {
 			const key = i === 0 ? "D" : "F";
 			const rem = player.summonerCooldowns[i];
 			const cd = this.summCds[i];
-			const btnEl = cd.parentElement;
-			if (btnEl) {
-				setTooltip(
-					btnEl,
-					`${meta.name} (${key})`,
-					spellDescriptions[spellId] ?? "",
-					`КД ${meta.cooldown} с`,
-				);
+			const btnEl = this.summBtns[i];
+			if (this.renderedSpells[i] !== spellId) {
+				this.renderedSpells[i] = spellId;
+				const cap = document.createElement("span");
+				cap.className = "pc-keycap";
+				cap.textContent = key;
+				btnEl.replaceChildren(createIcon(spellId, 18), cap, cd);
 			}
+			btnEl.disabled = isDead || rem > 0.05;
+			btnEl.classList.toggle("is-low-mana", isDead || rem > 0.05);
+			setTooltip(
+				btnEl,
+				`${meta.name} (${key})`,
+				spellDescriptions[spellId] ?? "",
+				`КД ${meta.cooldown} с`,
+			);
 			cd.hidden = rem <= 0.05;
 			if (!cd.hidden) {
 				cd.textContent = String(Math.ceil(rem));

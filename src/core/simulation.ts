@@ -30,6 +30,7 @@ import type {
 export const SIM_TICK_DT = 0.05;
 const RECALL_DURATION = 6.0;
 const PASSIVE_GOLD_PER_SEC = 3.0;
+const PASSIVE_XP_PER_SEC = 4.5;
 const WAVE_INTERVAL = 25.0;
 const LANES: readonly Lane[] = ["top", "mid", "bot"];
 
@@ -538,6 +539,7 @@ export function stepSimulation(
 		}
 
 		champ.gold += PASSIVE_GOLD_PER_SEC * dt;
+		champ.xp += PASSIVE_XP_PER_SEC * dt;
 		champ.mana = Math.min(champ.maxMana, champ.mana + champ.manaRegen * dt);
 		champ.attackCooldown = Math.max(0, champ.attackCooldown - dt);
 

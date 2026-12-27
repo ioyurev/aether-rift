@@ -2,6 +2,7 @@ import { getChampionSpec } from "../core/champions";
 import { EPIC_BUFF_NAMES, type WorldState } from "../core/jungle";
 import {
 	FOUNTAINS,
+	JUNGLE_ANCHORS,
 	LANE_WAYPOINTS,
 	MAP_BUSHES,
 	MAP_SIZE,
@@ -302,6 +303,49 @@ export class ArenaRenderer {
 			mctx.strokeRect(w.x + 5, w.y + 5, w.w - 10, w.h - 10);
 		}
 
+		// Unique Dragon Pit & Void Lord Pit lairs
+		for (const anchor of JUNGLE_ANCHORS) {
+			if (anchor.kind === "dragon_pit") {
+				mctx.save();
+				mctx.translate(anchor.pos.x, anchor.pos.y);
+				mctx.fillStyle = "rgba(86, 36, 24, 0.72)";
+				mctx.beginPath();
+				mctx.arc(0, 0, 260, 0, Math.PI * 2);
+				mctx.fill();
+				mctx.strokeStyle = "#f4a261";
+				mctx.lineWidth = 14;
+				mctx.beginPath();
+				mctx.arc(0, 0, 235, 0.4, Math.PI * 1.9);
+				mctx.stroke();
+				mctx.strokeStyle = "rgba(255, 190, 92, 0.45)";
+				mctx.lineWidth = 6;
+				mctx.beginPath();
+				mctx.arc(0, 0, 145, 0, Math.PI * 2);
+				mctx.stroke();
+				mctx.restore();
+			} else if (anchor.kind === "void_pit") {
+				mctx.save();
+				mctx.translate(anchor.pos.x, anchor.pos.y);
+				mctx.fillStyle = "rgba(52, 24, 82, 0.75)";
+				mctx.beginPath();
+				mctx.arc(0, 0, 260, 0, Math.PI * 2);
+				mctx.fill();
+				mctx.strokeStyle = "#b06bf5";
+				mctx.lineWidth = 14;
+				mctx.beginPath();
+				mctx.arc(0, 0, 235, -Math.PI * 0.4, Math.PI * 1.1);
+				mctx.stroke();
+				mctx.strokeStyle = "rgba(202, 160, 255, 0.45)";
+				mctx.lineWidth = 6;
+				mctx.setLineDash([24, 18]);
+				mctx.beginPath();
+				mctx.arc(0, 0, 145, 0, Math.PI * 2);
+				mctx.stroke();
+				mctx.setLineDash([]);
+				mctx.restore();
+			}
+		}
+
 		// Bushes
 		for (const b of MAP_BUSHES) {
 			mctx.fillStyle = "rgba(32, 92, 76, 0.72)";
@@ -470,6 +514,8 @@ export class ArenaRenderer {
 		showAttackRange: boolean,
 		dt: number,
 		settings: GameplaySettings,
+		nicknames: Readonly<Record<string, string>> = {},
+		lockedTargetId: string | null = null,
 	): void {
 		const viewerTeam = player.team;
 		this.animTime += dt;
@@ -917,6 +963,15 @@ export class ArenaRenderer {
 				this.hitFlash.get(c.id) ?? 0,
 			);
 
+			if (lockedTargetId === c.id) {
+				ctx.save();
+				ctx.strokeStyle = "#ff5c66";
+				ctx.lineWidth = 3;
+				ctx.beginPath();
+				ctx.arc(p.x, p.y, c.radius + 11, 0, Math.PI * 2);
+				ctx.stroke();
+				ctx.restore();
+			}
 			this.drawBar(
 				p.x,
 				p.y - 44,
@@ -935,6 +990,16 @@ export class ArenaRenderer {
 				"#4ea8de",
 				"#090e14",
 			);
+			const nick = nicknames[c.id];
+			const tagText = nick ? `${nick} · ${spec.name}` : spec.name;
+			ctx.font = "bold 11px sans-serif";
+			ctx.textAlign = "center";
+			ctx.fillStyle = isPlayer
+				? "#fff3b0"
+				: c.team === viewerTeam
+					? "#bfe3ff"
+					: "#ffc2c7";
+			ctx.fillText(tagText, p.x, p.y - 49);
 		}
 
 		if (!settings.simpleEffects) {
@@ -1042,10 +1107,11 @@ export class ArenaRenderer {
 			ctx.fillStyle = t.team === viewerTeam ? "#54b8ff" : "#f06870";
 			ctx.fillRect(x0 + p.x * k - 2.5, y0 + p.y * k - 2.5, 5, 5);
 		}
+		// Jungle camps, buffs, epic pits, and respawn timers on minimap
 		for (const jm of world.monsters) {
-			if (!jm.alive) {
-				continue;
-			}
+			const p = toClientCoords(jm.pos, viewerTeam);
+			const mx = x0 + p.x * k;
+			const my = y0 + p.y * k;
 			const isEpic =
 				jm.kind === "dragon_fire" ||
 				jm.kind === "dragon_earth" ||
@@ -1053,15 +1119,49 @@ export class ArenaRenderer {
 				jm.kind === "elder_dragon" ||
 				jm.kind === "void_ram" ||
 				jm.kind === "rift_lord";
-			if (!isEpic) {
+			if (!jm.alive) {
+				if (isEpic && jm.respawnTimer > 0) {
+					ctx.font = "bold 8px sans-serif";
+					ctx.textAlign = "center";
+					ctx.fillStyle = "#ffe082";
+					ctx.fillText(String(Math.ceil(jm.respawnTimer)), mx, my + 3);
+				}
 				continue;
 			}
-			const p = toClientCoords(jm.pos, viewerTeam);
-			ctx.fillStyle = "#c77dff";
+			ctx.fillStyle =
+				jm.kind === "blue_buff"
+					? "#4ea8de"
+					: jm.kind === "red_buff"
+						? "#e76f51"
+						: jm.kind === "scuttler"
+							? "#52d1dc"
+							: jm.kind === "camp"
+								? "#7ac296"
+								: jm.kind === "dragon_fire"
+									? "#ff7b54"
+									: jm.kind === "dragon_earth"
+										? "#f2c96b"
+										: jm.kind === "dragon_ocean"
+											? "#4dd6e6"
+											: "#c77dff";
 			ctx.beginPath();
-			ctx.arc(x0 + p.x * k, y0 + p.y * k, 3.5, 0, Math.PI * 2);
+			ctx.arc(mx, my, isEpic ? 4 : 2.3, 0, Math.PI * 2);
 			ctx.fill();
 		}
+		// Current camera viewport frame on minimap
+		const zoom = this.getZoom();
+		const vw = (this.width / zoom) * k;
+		const vh = (this.height / zoom) * k;
+		const vx = x0 + this.camClient.x * k - vw * 0.5;
+		const vy = y0 + this.camClient.y * k - vh * 0.5;
+		ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+		ctx.lineWidth = 1.2;
+		ctx.strokeRect(
+			Math.max(x0, vx),
+			Math.max(y0, vy),
+			Math.min(vw, x0 + s - Math.max(x0, vx)),
+			Math.min(vh, y0 + s - Math.max(y0, vy)),
+		);
 		for (const sig of signals) {
 			const p = toClientCoords(sig.pos, viewerTeam);
 			ctx.strokeStyle =

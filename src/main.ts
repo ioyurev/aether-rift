@@ -247,6 +247,12 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		const remoteSlot =
 			roomState.slots.find((s) => s.peerId !== null && s.peerId !== myPeerId) ??
 			null;
+		const slotNicknames: Record<string, string> = {};
+		for (const sl of roomState.slots) {
+			if (sl.peerId) {
+				slotNicknames[sl.slotId] = sl.nickname;
+			}
+		}
 		if (!mySlot) {
 			return;
 		}
@@ -272,7 +278,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				canonicalParticipants: participants,
 				localSlotId: mySlot.slotId,
 				remoteSlotId: remoteSlot?.slotId ?? null,
+				slotNicknames,
 			},
+			playerNick,
 		);
 	};
 
@@ -789,6 +797,7 @@ interface P2pRuntime {
 	>;
 	readonly localSlotId?: string;
 	readonly remoteSlotId?: string | null;
+	readonly slotNicknames?: Readonly<Record<string, string>>;
 }
 
 function startMatch(
@@ -799,6 +808,7 @@ function startMatch(
 	_keystone: KeystoneId,
 	spell2: SummonerSpellId,
 	p2p?: P2pRuntime,
+	localNickname = "Игрок",
 ): void {
 	const enemyTeam: Team = team === "blue" ? "red" : "blue";
 	const enemySpec = specId === "thorn" ? "veyra" : "thorn";
@@ -1482,6 +1492,10 @@ function startMatch(
 		} else {
 			renderer.setSpectateTarget(null);
 		}
+		const nickMap: Record<string, string> = p2p?.slotNicknames
+			? { ...p2p.slotNicknames }
+			: { [player.id]: localNickname };
+		arenaRoot.classList.toggle("is-dead", player.deadTimer > 0);
 		renderer.render(
 			state,
 			world,
@@ -1492,6 +1506,8 @@ function startMatch(
 			Boolean(lastTickCmd.attackPressed),
 			dt,
 			gameplaySettings,
+			nickMap,
+			lastTickCmd.attackTargetId ?? null,
 		);
 		const allOwnedItems: Record<string, readonly string[]> = {
 			...botMemory.ownedItems,

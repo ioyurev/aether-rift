@@ -35,6 +35,8 @@ export interface JungleMonster {
 	alive: boolean;
 	respawnTimer: number;
 	attackCooldown: number;
+	aggroTargetId: string | null;
+	aggroTimer: number;
 	fleeing: boolean;
 	readonly goldReward: number;
 	readonly xpReward: number;
@@ -140,6 +142,8 @@ function makeMonster(
 		alive: true,
 		respawnTimer: 0,
 		attackCooldown: 0,
+		aggroTargetId: null,
+		aggroTimer: 0,
 		fleeing: false,
 		goldReward: isEpic ? 220 : kind === "scuttler" ? 95 : 115,
 		xpReward: isEpic ? 260 : kind === "scuttler" ? 110 : 140,
@@ -320,6 +324,9 @@ export function damageMonster(
 	monster.hp = Math.max(0, monster.hp - amount);
 	if (monster.kind === "scuttler") {
 		monster.fleeing = true;
+	} else if (monster.ad > 0) {
+		monster.aggroTargetId = killer.id;
+		monster.aggroTimer = 5.5;
 	}
 	if (monster.hp > 0) {
 		return false;
@@ -545,6 +552,27 @@ export function stepWorld(
 		if (m.kind === "scuttler" && m.fleeing) {
 			const dy = Math.sin(state.time * 2.5) * 90 * dt;
 			m.pos = { x: m.pos.x + 70 * dt, y: m.pos.y + dy };
+		} else if (m.ad > 0 && m.aggroTargetId && m.aggroTimer > 0) {
+			m.aggroTimer = Math.max(0, m.aggroTimer - dt);
+			m.attackCooldown = Math.max(0, m.attackCooldown - dt);
+			const target = state.champions.find(
+				(c) => c.id === m.aggroTargetId && c.deadTimer <= 0,
+			);
+			if (!target || dist(target.pos, m.pos) > 380) {
+				m.aggroTargetId = null;
+				m.aggroTimer = 0;
+			} else if (m.attackCooldown <= 0 && dist(target.pos, m.pos) <= 260) {
+				state.attackFx.push({
+					from: { x: m.pos.x, y: m.pos.y },
+					to: { x: target.pos.x, y: target.pos.y },
+					kind: "slash",
+					team: target.team === "blue" ? "red" : "blue",
+					remaining: 0.2,
+					maxLife: 0.2,
+				});
+				applyDamage(state, target, m.ad, "physical", undefined);
+				m.attackCooldown = 1.35;
+			}
 		}
 	}
 

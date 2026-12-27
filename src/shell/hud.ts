@@ -322,7 +322,7 @@ export class MatchHud {
 	): void {
 		this.spectateBar.hidden = player.deadTimer <= 0 || !spectateName;
 		if (!this.spectateBar.hidden && spectateName) {
-			this.spectateLabel.textContent = `Следить: ${spectateName} (${Math.ceil(player.deadTimer)} с)`;
+			this.spectateLabel.textContent = `ВЫ ПОГИБЛИ · ${Math.ceil(player.deadTimer)} с · Следить: ${spectateName} (магазин и + доступны)`;
 		}
 		if (world) {
 			const enemyTeam = player.team === "blue" ? "red" : "blue";
