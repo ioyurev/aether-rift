@@ -1,10 +1,13 @@
 import type { GameAudio } from "./audio";
 
+type UiMode = "auto" | "desktop" | "mobile";
+
 export interface GameplaySettings {
 	showDamageNumbers: boolean;
 	aimCameraShift: boolean;
 	simpleEffects: boolean;
 	autoBuyRecall: boolean;
+	uiMode: UiMode;
 }
 
 const GAMEPLAY_KEY = "aether_rift_gameplay_v1";
@@ -14,7 +17,22 @@ const DEFAULT_GAMEPLAY: GameplaySettings = {
 	aimCameraShift: true,
 	simpleEffects: false,
 	autoBuyRecall: true,
+	uiMode: "auto",
 };
+
+export function resolveIsDesktopUi(mode: UiMode): boolean {
+	if (mode === "desktop") {
+		return true;
+	}
+	if (mode === "mobile") {
+		return false;
+	}
+	if (typeof window === "undefined") {
+		return false;
+	}
+	const fine = window.matchMedia?.("(pointer: fine)").matches ?? false;
+	return fine && window.innerWidth >= 900;
+}
 
 export function loadGameplaySettings(): GameplaySettings {
 	if (typeof window === "undefined") {
@@ -43,6 +61,12 @@ export function loadGameplaySettings(): GameplaySettings {
 				typeof parsed.autoBuyRecall === "boolean"
 					? parsed.autoBuyRecall
 					: DEFAULT_GAMEPLAY.autoBuyRecall,
+			uiMode:
+				parsed.uiMode === "desktop" ||
+				parsed.uiMode === "mobile" ||
+				parsed.uiMode === "auto"
+					? parsed.uiMode
+					: DEFAULT_GAMEPLAY.uiMode,
 		};
 	} catch {
 		return { ...DEFAULT_GAMEPLAY };
@@ -149,6 +173,36 @@ export function createSettingsPanel(
 			patchGp({ autoBuyRecall: v }),
 		),
 	);
+
+	const modeRow = document.createElement("div");
+	modeRow.className = "picker-row";
+	const modeLbl = document.createElement("span");
+	modeLbl.textContent = "Интерфейс:";
+	modeRow.append(modeLbl);
+	const modeBtns: Array<{ id: UiMode; el: HTMLButtonElement }> = [];
+	const syncModeBtns = (): void => {
+		for (const item of modeBtns) {
+			item.el.classList.toggle("btn-primary", gameplay.uiMode === item.id);
+		}
+	};
+	for (const opt of [
+		{ id: "auto", label: "Авто" },
+		{ id: "desktop", label: "ПК" },
+		{ id: "mobile", label: "Смартфон" },
+	] as const) {
+		const b = document.createElement("button");
+		b.type = "button";
+		b.className = "btn btn-sm";
+		b.textContent = opt.label;
+		b.addEventListener("click", () => {
+			patchGp({ uiMode: opt.id });
+			syncModeBtns();
+		});
+		modeBtns.push({ id: opt.id, el: b });
+		modeRow.append(b);
+	}
+	syncModeBtns();
+	gpBox.append(modeRow);
 
 	root.append(audioBox, gpBox);
 	return root;

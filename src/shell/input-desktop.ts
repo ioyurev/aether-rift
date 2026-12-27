@@ -23,10 +23,16 @@ export class DesktopInputController {
 	private minimapDragging = false;
 	private readonly renderer: ArenaRenderer;
 	private readonly onToggleTab: () => void;
+	private readonly onToggleShop: () => void;
 
-	constructor(renderer: ArenaRenderer, onToggleTab: () => void) {
+	constructor(
+		renderer: ArenaRenderer,
+		onToggleTab: () => void,
+		onToggleShop: () => void,
+	) {
 		this.renderer = renderer;
 		this.onToggleTab = onToggleTab;
+		this.onToggleShop = onToggleShop;
 		this.bind();
 	}
 
@@ -59,10 +65,17 @@ export class DesktopInputController {
 			}
 		});
 		window.addEventListener("keydown", (e) => {
+			const tag = (e.target as HTMLElement | null)?.tagName;
+			if (tag === "INPUT" || tag === "TEXTAREA") {
+				return;
+			}
 			const k = e.key.toLowerCase();
 			if (k === "tab") {
 				e.preventDefault();
 				this.onToggleTab();
+			} else if (k === "p") {
+				e.preventDefault();
+				this.onToggleShop();
 			} else if (k === "q" || k === "w" || k === "e" || k === "r") {
 				if (e.ctrlKey || e.shiftKey) {
 					this.pendingLevelUp = k;

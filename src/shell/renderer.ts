@@ -40,7 +40,8 @@ export class ArenaRenderer {
 	private readonly ctx: CanvasRenderingContext2D;
 	private readonly staticMap: HTMLCanvasElement;
 	private readonly fogCanvas: HTMLCanvasElement;
-	private readonly minimapSize = 124;
+	private minimapSize = 124;
+	private minimapCorner: "top-left" | "bottom-left" = "top-left";
 	private readonly minimapPad = 10;
 	private camClient: Vec2 = { x: 240, y: 3760 };
 	private minimapPeek: Vec2 | null = null;
@@ -92,10 +93,23 @@ export class ArenaRenderer {
 		return toWorldCoords({ x: cx, y: cy }, viewerTeam);
 	}
 
-	tryMinimapPeek(clientX: number, clientY: number): boolean {
-		const x0 = this.minimapPad;
-		const y0 = this.minimapPad;
+	setMinimapPlacement(size: number, corner: "top-left" | "bottom-left"): void {
+		this.minimapSize = size;
+		this.minimapCorner = corner;
+	}
+
+	private getMinimapRect(): { x0: number; y0: number; s: number } {
 		const s = this.minimapSize;
+		const x0 = this.minimapPad;
+		const y0 =
+			this.minimapCorner === "bottom-left"
+				? this.height - s - this.minimapPad
+				: this.minimapPad;
+		return { x0, y0, s };
+	}
+
+	tryMinimapPeek(clientX: number, clientY: number): boolean {
+		const { x0, y0, s } = this.getMinimapRect();
 		if (clientX < x0 || clientY < y0 || clientX > x0 + s || clientY > y0 + s) {
 			return false;
 		}
@@ -847,9 +861,7 @@ export class ArenaRenderer {
 		viewerTeam: Team,
 	): void {
 		const ctx = this.ctx;
-		const s = this.minimapSize;
-		const x0 = this.minimapPad;
-		const y0 = this.minimapPad;
+		const { x0, y0, s } = this.getMinimapRect();
 		const k = s / MAP_SIZE;
 
 		ctx.save();

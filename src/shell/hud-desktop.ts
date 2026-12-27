@@ -1,0 +1,295 @@
+import { getChampionSpec } from "../core/champions";
+import type { AdvisorPlan } from "../core/item-advisor";
+import { canBuyItem, type ItemSpec } from "../core/items";
+import type { AbilitySlot, ChampionState } from "../core/types";
+import { createChampionEmblem } from "./champion-ui";
+import { createIcon } from "./icons";
+import { createItemIcon } from "./item-icons";
+
+interface DesktopDockCallbacks {
+	readonly onCast: (slot: AbilitySlot) => void;
+	readonly onLevelUp: (slot: AbilitySlot) => void;
+	readonly onSummoner: (idx: 0 | 1) => void;
+	readonly onRecall: () => void;
+	readonly onToggleShop: () => void;
+	readonly onQuickBuy: (item: ItemSpec) => void;
+	readonly onSendChat: (text: string) => void;
+}
+
+export class DesktopHudDock {
+	readonly root: HTMLDivElement;
+	private readonly portraitEl: HTMLDivElement;
+	private readonly statsEl: HTMLDivElement;
+	private readonly hpFill: HTMLDivElement;
+	private readonly hpText: HTMLSpanElement;
+	private readonly manaFill: HTMLDivElement;
+	private readonly manaText: HTMLSpanElement;
+	private readonly goldText: HTMLSpanElement;
+	private readonly quickBtn: HTMLButtonElement;
+	private readonly invGrid: HTMLDivElement;
+	private readonly abilityBtns = new Map<AbilitySlot, HTMLButtonElement>();
+	private readonly abilityCds = new Map<AbilitySlot, HTMLSpanElement>();
+	private readonly abilityLvls = new Map<AbilitySlot, HTMLButtonElement>();
+	private readonly summCds: [HTMLSpanElement, HTMLSpanElement];
+	private renderedSpec = "";
+	private currentQuickItem: ItemSpec | null = null;
+
+	constructor(callbacks: DesktopDockCallbacks) {
+		this.root = document.createElement("div");
+		this.root.className = "pc-dock";
+
+		const heroBox = document.createElement("div");
+		heroBox.className = "pc-hero-box";
+		this.portraitEl = document.createElement("div");
+		this.portraitEl.className = "pc-portrait";
+		this.statsEl = document.createElement("div");
+		this.statsEl.className = "pc-stats";
+		heroBox.append(this.portraitEl, this.statsEl);
+
+		const center = document.createElement("div");
+		center.className = "pc-center";
+		const skillRow = document.createElement("div");
+		skillRow.className = "pc-skills";
+
+		for (const slot of ["q", "w", "e", "r"] as const) {
+			const wrap = document.createElement("div");
+			wrap.className = "pc-skill-wrap";
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.className = "pc-key";
+			btn.append(createIcon(slot, 22));
+			const keyLbl = document.createElement("span");
+			keyLbl.className = "pc-keycap";
+			keyLbl.textContent = slot.toUpperCase();
+			const cd = document.createElement("span");
+			cd.className = "pc-cd";
+			cd.hidden = true;
+			btn.append(keyLbl, cd);
+			btn.addEventListener("click", () => callbacks.onCast(slot));
+
+			const plus = document.createElement("button");
+			plus.type = "button";
+			plus.className = "lvl-up-btn";
+			plus.append(createIcon("plus", 12));
+			plus.hidden = true;
+			plus.addEventListener("click", () => callbacks.onLevelUp(slot));
+
+			this.abilityBtns.set(slot, btn);
+			this.abilityCds.set(slot, cd);
+			this.abilityLvls.set(slot, plus);
+			wrap.append(btn, plus);
+			skillRow.append(wrap);
+		}
+
+		const s0 = document.createElement("button");
+		s0.type = "button";
+		s0.className = "pc-key pc-key-sm";
+		s0.append(createIcon("flash", 18));
+		const s0k = document.createElement("span");
+		s0k.className = "pc-keycap";
+		s0k.textContent = "D";
+		const s0cd = document.createElement("span");
+		s0cd.className = "pc-cd";
+		s0cd.hidden = true;
+		s0.append(s0k, s0cd);
+		s0.addEventListener("click", () => callbacks.onSummoner(0));
+
+		const s1 = document.createElement("button");
+		s1.type = "button";
+		s1.className = "pc-key pc-key-sm";
+		s1.append(createIcon("heal", 18));
+		const s1k = document.createElement("span");
+		s1k.className = "pc-keycap";
+		s1k.textContent = "F";
+		const s1cd = document.createElement("span");
+		s1cd.className = "pc-cd";
+		s1cd.hidden = true;
+		s1.append(s1k, s1cd);
+		s1.addEventListener("click", () => callbacks.onSummoner(1));
+		this.summCds = [s0cd, s1cd];
+
+		const recBtn = document.createElement("button");
+		recBtn.type = "button";
+		recBtn.className = "pc-key pc-key-sm";
+		recBtn.append(createIcon("recall", 18));
+		const rk = document.createElement("span");
+		rk.className = "pc-keycap";
+		rk.textContent = "B";
+		recBtn.append(rk);
+		recBtn.addEventListener("click", () => callbacks.onRecall());
+
+		skillRow.append(s0, s1, recBtn);
+
+		const hpTrack = document.createElement("div");
+		hpTrack.className = "pc-bar hp";
+		this.hpFill = document.createElement("div");
+		this.hpFill.className = "pc-bar-fill";
+		this.hpText = document.createElement("span");
+		this.hpText.className = "pc-bar-text";
+		hpTrack.append(this.hpFill, this.hpText);
+
+		const manaTrack = document.createElement("div");
+		manaTrack.className = "pc-bar mana";
+		this.manaFill = document.createElement("div");
+		this.manaFill.className = "pc-bar-fill";
+		this.manaText = document.createElement("span");
+		this.manaText.className = "pc-bar-text";
+		manaTrack.append(this.manaFill, this.manaText);
+
+		center.append(skillRow, hpTrack, manaTrack);
+
+		const shopBox = document.createElement("div");
+		shopBox.className = "pc-shop-box";
+		this.invGrid = document.createElement("div");
+		this.invGrid.className = "pc-inv-grid";
+		const shopActions = document.createElement("div");
+		shopActions.className = "pc-shop-actions";
+		this.goldText = document.createElement("span");
+		this.goldText.className = "gold-pill";
+		const shopBtn = document.createElement("button");
+		shopBtn.type = "button";
+		shopBtn.className = "hud-chip-btn";
+		shopBtn.textContent = "Магазин (P)";
+		shopBtn.addEventListener("click", () => callbacks.onToggleShop());
+		this.quickBtn = document.createElement("button");
+		this.quickBtn.type = "button";
+		this.quickBtn.className = "hud-chip-btn quick-buy-btn";
+		this.quickBtn.addEventListener("click", () => {
+			if (this.currentQuickItem) {
+				callbacks.onQuickBuy(this.currentQuickItem);
+			}
+		});
+		shopActions.append(this.goldText, shopBtn, this.quickBtn);
+		shopBox.append(this.invGrid, shopActions);
+
+		const chatInput = document.createElement("input");
+		chatInput.type = "text";
+		chatInput.className = "pc-chat-input";
+		chatInput.maxLength = 140;
+		chatInput.placeholder = "Enter — чат команды";
+		chatInput.hidden = true;
+		window.addEventListener("keydown", (e) => {
+			if (this.root.hidden) {
+				return;
+			}
+			if (e.key === "Enter" && document.activeElement !== chatInput) {
+				e.preventDefault();
+				chatInput.hidden = false;
+				chatInput.focus();
+			} else if (e.key === "Enter" && document.activeElement === chatInput) {
+				e.preventDefault();
+				if (chatInput.value.trim()) {
+					callbacks.onSendChat(chatInput.value);
+				}
+				chatInput.value = "";
+				chatInput.hidden = true;
+				chatInput.blur();
+			} else if (e.key === "Escape" && document.activeElement === chatInput) {
+				chatInput.value = "";
+				chatInput.hidden = true;
+				chatInput.blur();
+			}
+		});
+
+		this.root.append(heroBox, center, shopBox, chatInput);
+	}
+
+	update(
+		player: ChampionState,
+		ownedIds: readonly string[],
+		advice: AdvisorPlan,
+		onFountain: boolean,
+	): void {
+		if (this.root.hidden) {
+			return;
+		}
+		if (this.renderedSpec !== player.specId) {
+			this.renderedSpec = player.specId;
+			this.portraitEl.replaceChildren(
+				createChampionEmblem(getChampionSpec(player.specId), 54),
+			);
+		}
+		this.statsEl.textContent = `Ур. ${player.level}\nAD ${Math.round(player.ad)}\nAP ${Math.round(player.ap)}\nБр ${Math.round(player.armor)}`;
+
+		for (const slot of ["q", "w", "e", "r"] as const) {
+			const btn = this.abilityBtns.get(slot);
+			const cd = this.abilityCds.get(slot);
+			const plus = this.abilityLvls.get(slot);
+			const unlocked = player.abilityLevels[slot] > 0;
+			const spec = getChampionSpec(player.specId).abilities[slot];
+			if (btn && cd) {
+				btn.disabled = !unlocked;
+				btn.classList.toggle("is-locked", !unlocked);
+				btn.classList.toggle(
+					"is-low-mana",
+					unlocked && player.mana < spec.manaCost,
+				);
+				const rem = player.abilityCooldowns[slot];
+				cd.hidden = rem <= 0.05;
+				if (!cd.hidden) {
+					cd.textContent = String(Math.ceil(rem));
+				}
+			}
+			if (plus) {
+				const maxRank = slot === "r" ? 3 : 4;
+				const minLvl = slot === "r" ? 5 : 1;
+				plus.hidden =
+					player.skillPoints <= 0 ||
+					player.level < minLvl ||
+					player.abilityLevels[slot] >= maxRank;
+			}
+		}
+
+		for (const i of [0, 1] as const) {
+			const rem = player.summonerCooldowns[i];
+			const cd = this.summCds[i];
+			cd.hidden = rem <= 0.05;
+			if (!cd.hidden) {
+				cd.textContent = String(Math.ceil(rem));
+			}
+		}
+
+		const hpPct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
+		const mpPct = Math.max(
+			0,
+			Math.min(100, (player.mana / player.maxMana) * 100),
+		);
+		this.hpFill.style.width = `${hpPct}%`;
+		this.hpText.textContent =
+			player.deadTimer > 0
+				? `Возрождение: ${Math.ceil(player.deadTimer)} с`
+				: `${Math.round(player.hp)} / ${Math.round(player.maxHp)}`;
+		this.manaFill.style.width = `${mpPct}%`;
+		this.manaText.textContent = `${Math.round(player.mana)} / ${Math.round(player.maxMana)}`;
+
+		this.goldText.textContent = `${Math.floor(player.gold)} g`;
+		this.currentQuickItem = advice.now?.item ?? null;
+		if (advice.now) {
+			this.quickBtn.disabled = !canBuyItem(
+				ownedIds,
+				player.gold,
+				advice.now.item,
+			);
+			this.quickBtn.replaceChildren(
+				createItemIcon(advice.now.item.id, 16),
+				document.createTextNode(
+					`${onFountain ? "Купить" : "B+купить"} ${advice.now.item.cost}g`,
+				),
+			);
+		} else {
+			this.quickBtn.disabled = true;
+			this.quickBtn.textContent = "Готово";
+		}
+
+		const slots = Array.from({ length: 6 }, (_, i) => {
+			const cell = document.createElement("span");
+			const id = ownedIds[i];
+			cell.className = id ? "pc-inv-slot is-filled" : "pc-inv-slot";
+			if (id) {
+				cell.replaceChildren(createItemIcon(id, 26));
+			}
+			return cell;
+		});
+		this.invGrid.replaceChildren(...slots);
+	}
+}

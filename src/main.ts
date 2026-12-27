@@ -61,6 +61,7 @@ import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { GameAudio } from "./shell/audio";
 import { ChampionOverlay, createChampionEmblem } from "./shell/champion-ui";
 import { MatchHud } from "./shell/hud";
+import { DesktopHudDock } from "./shell/hud-desktop";
 import { createIcon } from "./shell/icons";
 import { DesktopInputController } from "./shell/input-desktop";
 import { MobileInputController } from "./shell/input-mobile";
@@ -69,7 +70,11 @@ import type { P2pLink } from "./shell/p2p-manual";
 import type { TrysteroRoomConnector } from "./shell/p2p-trystero";
 import { ArenaRenderer } from "./shell/renderer";
 import { RoomWaitingPanel } from "./shell/room-ui";
-import { createSettingsPanel, loadGameplaySettings } from "./shell/settings-ui";
+import {
+	createSettingsPanel,
+	loadGameplaySettings,
+	resolveIsDesktopUi,
+} from "./shell/settings-ui";
 import { ShopOverlay } from "./shell/shop-ui";
 
 function createElement<K extends keyof HTMLElementTagNameMap>(
@@ -925,9 +930,76 @@ function startMatch(
 			state.winner = enemyTeam;
 		},
 	});
-	const desktopInput = new DesktopInputController(renderer, () =>
-		hud.toggleScoreboard(),
+	const desktopInput = new DesktopInputController(
+		renderer,
+		() => hud.toggleScoreboard(),
+		() => shop.toggle(),
 	);
+
+	let pcCastSlot: PlayerCommand["castSlot"];
+	let pcLevelSlot: PlayerCommand["levelUpSlot"];
+	let pcSummoner: PlayerCommand["summonerIndex"];
+	let pcRecall = false;
+
+	const pcDock = new DesktopHudDock({
+		onCast: (slot) => {
+			pcCastSlot = slot;
+		},
+		onLevelUp: (slot) => {
+			pcLevelSlot = slot;
+		},
+		onSummoner: (idx) => {
+			pcSummoner = idx;
+		},
+		onRecall: () => {
+			pcRecall = true;
+		},
+		onToggleShop: () => shop.toggle(),
+		onQuickBuy: (item) => {
+			if (isOnFountain()) {
+				buyItem(item);
+			} else if (gameplaySettings.autoBuyRecall) {
+				startRecallAutoBuy(item);
+			}
+		},
+		onSendChat: (text) => {
+			emitSignal(
+				signals,
+				player.team,
+				player.id,
+				getChampionSpec(player.specId).name,
+				"on_my_way",
+				player.pos,
+				text.trim().slice(0, 140),
+				state.time,
+				false,
+			);
+		},
+	});
+
+	const applyUiMode = (): void => {
+		const isDesktop = resolveIsDesktopUi(gameplaySettings.uiMode);
+		mobileInput.root.hidden = isDesktop;
+		pcDock.root.hidden = !isDesktop;
+		const mobBottom = hud.root.querySelector(
+			".hud-bottom",
+		) as HTMLElement | null;
+		const mobShopBar = hud.root.querySelector(
+			".shop-bar",
+		) as HTMLElement | null;
+		if (mobBottom) {
+			mobBottom.hidden = isDesktop;
+		}
+		if (mobShopBar) {
+			mobShopBar.hidden = isDesktop;
+		}
+		renderer.setMinimapPlacement(
+			isDesktop ? 188 : 124,
+			isDesktop ? "bottom-left" : "top-left",
+		);
+	};
+	applyUiMode();
+
 	const rotateOverlay = createElement("aside", "rotate-overlay");
 	rotateOverlay.append(
 		createElement("h2", undefined, strings.rotateTitle),
@@ -938,6 +1010,7 @@ function startMatch(
 		canvas,
 		hud.root,
 		mobileInput.root,
+		pcDock.root,
 		shop.root,
 		matchSettingsModal,
 		rotateOverlay,
@@ -979,13 +1052,17 @@ function startMatch(
 			moveTarget: d.moveTarget,
 			attackPressed: m.attackPressed || d.attackPressed,
 			focusPreference: m.focusPreference,
-			castSlot: m.castSlot ?? d.castSlot,
+			castSlot: m.castSlot ?? d.castSlot ?? pcCastSlot,
 			castDir: m.castDir ?? d.castDir,
 			castPos: d.castPos,
-			summonerIndex: m.summonerIndex ?? d.summonerIndex,
-			recall: m.recall || d.recall,
-			levelUpSlot: m.levelUpSlot ?? d.levelUpSlot,
+			summonerIndex: m.summonerIndex ?? d.summonerIndex ?? pcSummoner,
+			recall: m.recall || d.recall || pcRecall,
+			levelUpSlot: m.levelUpSlot ?? d.levelUpSlot ?? pcLevelSlot,
 		};
+		pcCastSlot = undefined;
+		pcLevelSlot = undefined;
+		pcSummoner = undefined;
+		pcRecall = false;
 
 		if (p2p?.link.role === "client") {
 			netSendAcc += dt;
@@ -1220,6 +1297,7 @@ function startMatch(
 			...botMemory.ownedItems,
 			[player.id]: ownedIds,
 		};
+		applyUiMode();
 		const hasRamCharge = (world.ramCharges[player.id] ?? 0) > 0;
 		hud.update(
 			state,
@@ -1234,6 +1312,7 @@ function startMatch(
 			allOwnedItems,
 			hasRamCharge,
 		);
+		pcDock.update(player, ownedIds, advice, onFountainNow);
 		shop.update(
 			player,
 			ownedIds,
