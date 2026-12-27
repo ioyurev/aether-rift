@@ -3,6 +3,7 @@ import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
 import type { WorldState } from "../core/jungle";
 import type { AbilitySlot, ChampionState } from "../core/types";
+import type { VisionState } from "../core/vision";
 import {
 	ABILITY_DESCRIPTIONS,
 	CHAMPION_LORE,
@@ -21,6 +22,8 @@ interface DesktopDockCallbacks {
 	readonly onLevelUp: (slot: AbilitySlot) => void;
 	readonly onSummoner: (idx: 0 | 1) => void;
 	readonly onRecall: () => void;
+	readonly onPlaceWard: () => void;
+	readonly onUseSweeper: () => void;
 	readonly onSummonRam: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
@@ -38,6 +41,10 @@ export class DesktopHudDock {
 	private readonly goldText: HTMLSpanElement;
 	private readonly quickBtn: HTMLButtonElement;
 	private readonly invGrid: HTMLDivElement;
+	private readonly wardBtn: HTMLButtonElement;
+	private readonly wardCd: HTMLSpanElement;
+	private readonly sweepBtn: HTMLButtonElement;
+	private readonly sweepCd: HTMLSpanElement;
 	private readonly ramBtn: HTMLButtonElement;
 	private readonly buffsEl: HTMLDivElement;
 	private readonly abilityBtns = new Map<AbilitySlot, HTMLButtonElement>();
@@ -153,7 +160,44 @@ export class DesktopHudDock {
 		);
 		this.ramBtn.addEventListener("click", () => callbacks.onSummonRam());
 
-		skillRow.append(s0, s1, recBtn, this.ramBtn);
+		this.wardBtn = document.createElement("button");
+		this.wardBtn.type = "button";
+		this.wardBtn.className = "pc-key pc-key-sm";
+		this.wardBtn.append(createIcon("ward", 18));
+		const wk = document.createElement("span");
+		wk.className = "pc-keycap";
+		wk.textContent = "4";
+		this.wardCd = document.createElement("span");
+		this.wardCd.className = "pc-cd";
+		this.wardBtn.append(wk, this.wardCd);
+		setTooltip(
+			this.wardBtn,
+			"Вард (4)",
+			"Ставит невидимый тотем обзора на 90 с (раскрывает туман и кусты). До 2 зарядов.",
+			"Перезарядка 45 с",
+		);
+		this.wardBtn.addEventListener("click", () => callbacks.onPlaceWard());
+
+		this.sweepBtn = document.createElement("button");
+		this.sweepBtn.type = "button";
+		this.sweepBtn.className = "pc-key pc-key-sm";
+		this.sweepBtn.append(createIcon("sweeper", 18));
+		const sk = document.createElement("span");
+		sk.className = "pc-keycap";
+		sk.textContent = "5";
+		this.sweepCd = document.createElement("span");
+		this.sweepCd.className = "pc-cd";
+		this.sweepCd.hidden = true;
+		this.sweepBtn.append(sk, this.sweepCd);
+		setTooltip(
+			this.sweepBtn,
+			"Антивард / Сканер (5)",
+			"Сканирует область 480 на 5 с, раскрывает и уничтожает вражеские варды (+30g за вард).",
+			"КД 45 с",
+		);
+		this.sweepBtn.addEventListener("click", () => callbacks.onUseSweeper());
+
+		skillRow.append(s0, s1, this.wardBtn, this.sweepBtn, recBtn, this.ramBtn);
 
 		const hpTrack = document.createElement("div");
 		hpTrack.className = "pc-bar hp";
@@ -246,6 +290,7 @@ export class DesktopHudDock {
 		advice: AdvisorPlan,
 		onFountain: boolean,
 		world?: WorldState,
+		vision?: VisionState,
 	): void {
 		if (this.root.hidden) {
 			return;
@@ -254,6 +299,21 @@ export class DesktopHudDock {
 		const hasRam = Boolean(world && (world.ramCharges[player.id] ?? 0) > 0);
 		this.ramBtn.hidden = !hasRam;
 		const isDead = player.deadTimer > 0;
+		if (vision) {
+			const wc = vision.wardCharges[player.id] ?? { charges: 2, recharge: 0 };
+			this.wardBtn.disabled = isDead || wc.charges <= 0;
+			this.wardBtn.classList.toggle("is-low-mana", isDead || wc.charges <= 0);
+			this.wardCd.hidden = wc.charges > 0 && wc.recharge <= 0.05;
+			this.wardCd.textContent =
+				wc.charges > 0 ? String(wc.charges) : String(Math.ceil(wc.recharge));
+			const scd = vision.sweeperCd[player.id] ?? 0;
+			this.sweepBtn.disabled = isDead || scd > 0.05;
+			this.sweepBtn.classList.toggle("is-low-mana", isDead || scd > 0.05);
+			this.sweepCd.hidden = scd <= 0.05;
+			if (!this.sweepCd.hidden) {
+				this.sweepCd.textContent = String(Math.ceil(scd));
+			}
+		}
 		const specChanged = this.renderedSpec !== player.specId;
 		if (specChanged) {
 			this.renderedSpec = player.specId;

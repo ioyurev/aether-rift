@@ -32,6 +32,9 @@ const ICON_PATHS: Readonly<Record<string, string>> = {
 	dragon_ocean: "M12 3c4 5 6.5 8 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 11 8 8 12 3z",
 	elder_dragon: "M12 2l3 6 6 2-4.5 4.5L18 21l-6-3-6 3 1.5-6.5L3 10l6-2 3-6z",
 	rift_lord: "M4 17l3-10 5 4 5-4 3 10H4zm3 3h10",
+	ward: "M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+	sweeper:
+		"M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 12l6-4M12 7a5 5 0 0 1 5 5",
 };
 
 export function createIcon(name: string, size = 22): SVGSVGElement {

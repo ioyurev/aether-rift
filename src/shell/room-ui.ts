@@ -20,6 +20,14 @@ const ROOM_QUICK = [
 	"Переходим в одну команду",
 ];
 
+const ROLE_LABELS: Readonly<Record<string, string>> = {
+	top: "Верх",
+	jungle: "Лес",
+	mid: "Центр",
+	bot: "Стрелок",
+	support: "Поддержка",
+};
+
 export class RoomWaitingPanel {
 	readonly root: HTMLElement;
 	private readonly titleEl: HTMLHeadingElement;
@@ -189,7 +197,8 @@ export class RoomWaitingPanel {
 				const isHuman = slot.peerId !== null;
 				const pingText = isHuman ? `${slot.pingMs} мс` : "Бот";
 				const readyTag = isHuman ? (slot.ready ? " · Готов" : " · Ждёт") : "";
-				label.textContent = `${slot.nickname} · ${spec.name} · ${pingText}${readyTag}`;
+				const laneTag = ROLE_LABELS[slot.role] ?? slot.role;
+				label.textContent = `[${laneTag}] ${slot.nickname} · ${spec.name} · ${pingText}${readyTag}`;
 				btn.append(createChampionEmblem(spec, 22), label);
 				btn.disabled = slot.peerId !== null && slot.peerId !== myPeerId;
 				if (!slot.peerId) {

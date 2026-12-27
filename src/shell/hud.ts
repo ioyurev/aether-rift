@@ -5,6 +5,7 @@ import type { WorldState } from "../core/jungle";
 import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
+import type { VisionState } from "../core/vision";
 import {
 	ABILITY_DESCRIPTIONS,
 	FACTIONS_LORE,
@@ -25,6 +26,8 @@ interface HudCallbacks {
 	readonly onRestart: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
+	readonly onPlaceWard: () => void;
+	readonly onUseSweeper: () => void;
 	readonly onSummonRam: () => void;
 	readonly onSpectateStep: (delta: number) => void;
 	readonly onSpectateSelect: (champId: string) => void;
@@ -42,6 +45,8 @@ export class MatchHud {
 	private readonly rosterStrip: HTMLDivElement;
 	private readonly onSpectateSelect: (champId: string) => void;
 	private bannerUntilMs = 0;
+	private readonly wardBtn: HTMLButtonElement;
+	private readonly sweepBtn: HTMLButtonElement;
 	private readonly ramBtn: HTMLButtonElement;
 	private readonly quickBuyBtn: HTMLButtonElement;
 	private readonly invRow: HTMLDivElement;
@@ -239,6 +244,34 @@ export class MatchHud {
 			b.addEventListener("click", () => callbacks.onEmitPing(ps.kind, ps.text));
 			commBar.append(b);
 		}
+		this.wardBtn = document.createElement("button");
+		this.wardBtn.type = "button";
+		this.wardBtn.className = "hud-chip-btn";
+		this.wardBtn.append(
+			createIcon("ward", 14),
+			document.createTextNode(" Вард (2)"),
+		);
+		setTooltip(
+			this.wardBtn,
+			"Вард (4)",
+			"Тотем обзора на 90 с (раскрывает кусты).",
+		);
+		this.wardBtn.addEventListener("click", () => callbacks.onPlaceWard());
+
+		this.sweepBtn = document.createElement("button");
+		this.sweepBtn.type = "button";
+		this.sweepBtn.className = "hud-chip-btn";
+		this.sweepBtn.append(
+			createIcon("sweeper", 14),
+			document.createTextNode(" Сканер"),
+		);
+		setTooltip(
+			this.sweepBtn,
+			"Антивард (5)",
+			"Сканирует радиус 480 и уничтожает вражеские варды (+30g).",
+		);
+		this.sweepBtn.addEventListener("click", () => callbacks.onUseSweeper());
+
 		const chatBtn = document.createElement("button");
 		chatBtn.type = "button";
 		chatBtn.className = "hud-chip-btn";
@@ -246,7 +279,7 @@ export class MatchHud {
 		chatBtn.addEventListener("click", () => {
 			phraseMenu.hidden = !phraseMenu.hidden;
 		});
-		commBar.append(chatBtn, phraseMenu);
+		commBar.append(this.wardBtn, this.sweepBtn, chatBtn, phraseMenu);
 
 		this.skillsModal = document.createElement("section");
 		this.skillsModal.className = "hub-modal";
@@ -372,7 +405,26 @@ export class MatchHud {
 		world?: WorldState,
 		spectateName: string | null = null,
 		visibleChampIds: ReadonlySet<string> = new Set(),
+		vision?: VisionState,
 	): void {
+		if (vision) {
+			const wc = vision.wardCharges[player.id] ?? { charges: 2, recharge: 0 };
+			const scd = vision.sweeperCd[player.id] ?? 0;
+			this.wardBtn.disabled = player.deadTimer > 0 || wc.charges <= 0;
+			this.wardBtn.replaceChildren(
+				createIcon("ward", 14),
+				document.createTextNode(
+					wc.charges > 0
+						? ` Вард (${wc.charges})`
+						: ` Вард ${Math.ceil(wc.recharge)}с`,
+				),
+			);
+			this.sweepBtn.disabled = player.deadTimer > 0 || scd > 0.05;
+			this.sweepBtn.replaceChildren(
+				createIcon("sweeper", 14),
+				document.createTextNode(scd > 0.05 ? ` ${Math.ceil(scd)}с` : " Сканер"),
+			);
+		}
 		const buildPortrait = (c: ChampionState): HTMLButtonElement => {
 			const isAlly = c.team === player.team;
 			const isDead = c.deadTimer > 0;
@@ -565,11 +617,27 @@ export class MatchHud {
 				);
 				rows.push(r);
 			}
+			const wardRow = document.createElement("div");
+			wardRow.className = "ab-item item-head-row";
+			wardRow.replaceChildren(
+				createIcon("ward", 18),
+				document.createTextNode(
+					"4 · Вард — тотем обзора 90 с (раскрывает кусты, до 2 зарядов, 45 с).",
+				),
+			);
+			const sweepRow = document.createElement("div");
+			sweepRow.className = "ab-item item-head-row";
+			sweepRow.replaceChildren(
+				createIcon("sweeper", 18),
+				document.createTextNode(
+					"5 · Антивард — сканер 480 на 5 с, уничтожает вражеские варды (+30g, КД 45 с).",
+				),
+			);
 			const hint = document.createElement("div");
 			hint.className = "hint-line";
 			hint.textContent =
 				"На смартфоне: коснитесь любого баффа, дебаффа, портрета или предмета, чтобы увидеть подсказку.";
-			rows.push(hint);
+			rows.push(wardRow, sweepRow, hint);
 			this.skillsBody.replaceChildren(...rows);
 		}
 

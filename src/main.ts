@@ -99,6 +99,9 @@ import {
 import { ShopOverlay } from "./shell/shop-ui";
 import { installTooltipManager } from "./shell/tooltip";
 
+declare const __BUILD_HASH__: string | undefined;
+declare const __BUILD_TIME__: string | undefined;
+
 function createElement<K extends keyof HTMLElementTagNameMap>(
 	tag: K,
 	className?: string,
@@ -140,6 +143,25 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	const saveLastHero = (id: string): void => {
 		try {
 			window.localStorage.setItem(LAST_HERO_KEY, id);
+		} catch {
+			// ignore storage errors
+		}
+	};
+	const LAST_ROLE_KEY = "aether_rift_last_role_v1";
+	const allRoles = ["top", "jungle", "mid", "bot", "support"] as const;
+	type LaneRole = (typeof allRoles)[number];
+	let selectedRole: LaneRole = "mid";
+	try {
+		const savedRole = window.localStorage.getItem(LAST_ROLE_KEY);
+		if (savedRole && (allRoles as readonly string[]).includes(savedRole)) {
+			selectedRole = savedRole as LaneRole;
+		}
+	} catch {
+		// ignore storage errors
+	}
+	const saveLastRole = (r: LaneRole): void => {
+		try {
+			window.localStorage.setItem(LAST_ROLE_KEY, r);
 		} catch {
 			// ignore storage errors
 		}
@@ -660,11 +682,38 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	);
 	topIcons.append(topBrand, topTools);
 
+	const laneRow = createElement("div", "picker-row");
+	const laneButtons: Array<{ role: LaneRole; btn: HTMLButtonElement }> = [];
+	const syncLaneButtons = (): void => {
+		for (const item of laneButtons) {
+			item.btn.classList.toggle("btn-primary", item.role === selectedRole);
+		}
+	};
+	for (const opt of [
+		{ role: "top", label: "Верх" },
+		{ role: "jungle", label: "Лес" },
+		{ role: "mid", label: "Центр" },
+		{ role: "bot", label: "Стрелок" },
+		{ role: "support", label: "Поддержка" },
+	] as const) {
+		const lb = createElement("button", "btn btn-sm", opt.label);
+		lb.type = "button";
+		lb.addEventListener("click", () => {
+			selectedRole = opt.role;
+			saveLastRole(opt.role);
+			syncLaneButtons();
+		});
+		laneButtons.push({ role: opt.role, btn: lb });
+		laneRow.append(lb);
+	}
+	syncLaneButtons();
+
 	const hero = createElement("div", "hub-hero");
 	hero.append(
 		createElement("h1", undefined, strings.appTitle),
 		createElement("p", "hub-tagline", "Веб-MOBA 5v5 без сервера"),
 		showcaseRow,
+		laneRow,
 	);
 
 	const actions = createElement("div", "hub-actions");
@@ -682,6 +731,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			assignedTeam,
 			selectedKeystone,
 			selectedSpell2,
+			undefined,
+			playerNick,
+			selectedRole,
 		);
 	});
 	const statsBody = createElement("div", "ab-list");
@@ -729,7 +781,15 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		createElement("h2", undefined, strings.rotateTitle),
 		createElement("p", undefined, strings.rotateHint),
 	);
-	hub.append(bgCanvas, vignette, topIcons, hero, actions);
+	const buildHash =
+		typeof __BUILD_HASH__ !== "undefined" ? __BUILD_HASH__ : "dev";
+	const buildTime = typeof __BUILD_TIME__ !== "undefined" ? __BUILD_TIME__ : "";
+	const buildMeta = createElement(
+		"div",
+		"hub-build-meta",
+		buildTime ? `Сборка ${buildHash} · ${buildTime}` : `Сборка ${buildHash}`,
+	);
+	hub.append(bgCanvas, vignette, topIcons, hero, actions, buildMeta);
 	root.replaceChildren(
 		hub,
 		roomPanel.root,
@@ -823,6 +883,7 @@ function startMatch(
 	spell2: SummonerSpellId,
 	p2p?: P2pRuntime,
 	localNickname = "Игрок",
+	preferredRole?: ChampionState["role"],
 ): void {
 	const enemyTeam: Team = team === "blue" ? "red" : "blue";
 	const enemySpec = specId === "thorn" ? "veyra" : "thorn";
@@ -839,7 +900,8 @@ function startMatch(
 
 	const roster = ["thorn", "kaelin", "solaris", "veyra", "bastion"] as const;
 	const roles = ["top", "jungle", "mid", "bot", "support"] as const;
-	const playerRole: (typeof roles)[number] = getChampionSpec(specId).role;
+	const playerRole: (typeof roles)[number] =
+		preferredRole ?? getChampionSpec(specId).role;
 	const allySpecs = roster.filter((id) => id !== specId);
 	const allyRoles = roles.filter((r) => r !== playerRole);
 	const localId = p2p?.localSlotId ?? "player";
@@ -1030,6 +1092,19 @@ function startMatch(
 				startRecallAutoBuy(item);
 			}
 		},
+		onPlaceWard: () => {
+			if (placeWard(vision, player, player.pos)) {
+				hud.showBanner("Вард установлен (90 с)");
+			}
+		},
+		onUseSweeper: () => {
+			const cleared = useSweeper(vision, player);
+			hud.showBanner(
+				cleared > 0
+					? `Антивард уничтожил вардов: ${cleared} (+${cleared * 30}g)`
+					: "Сканирование области...",
+			);
+		},
 		onSummonRam: () => {
 			if (summonVoidRam(world, player, "mid")) {
 				hud.showBanner("Таран Бездны призван на центр!");
@@ -1101,6 +1176,19 @@ function startMatch(
 		},
 		onRecall: () => {
 			pcRecall = true;
+		},
+		onPlaceWard: () => {
+			if (placeWard(vision, player, player.pos)) {
+				hud.showBanner("Вард установлен (90 с)");
+			}
+		},
+		onUseSweeper: () => {
+			const cleared = useSweeper(vision, player);
+			hud.showBanner(
+				cleared > 0
+					? `Антивард уничтожил вардов: ${cleared} (+${cleared * 30}g)`
+					: "Сканирование области...",
+			);
 		},
 		onSummonRam: () => {
 			if (summonVoidRam(world, player, "mid")) {
@@ -1635,8 +1723,9 @@ function startMatch(
 					MAP_BUSHES,
 				).champions.map((c) => c.id),
 			),
+			vision,
 		);
-		pcDock.update(player, ownedIds, advice, onFountainNow, world);
+		pcDock.update(player, ownedIds, advice, onFountainNow, world, vision);
 		shop.update(
 			player,
 			ownedIds,
