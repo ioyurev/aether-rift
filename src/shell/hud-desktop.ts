@@ -1,6 +1,7 @@
 import { getChampionSpec, SUMMONER_SPELLS } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
+import type { WorldState } from "../core/jungle";
 import type { AbilitySlot, ChampionState } from "../core/types";
 import {
 	ABILITY_DESCRIPTIONS,
@@ -9,6 +10,7 @@ import {
 	PASSIVE_DESCRIPTIONS,
 } from "../i18n/lore";
 import { createAbilityIcon } from "./ability-icons";
+import { renderBuffsStrip } from "./buffs-ui";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
@@ -35,6 +37,7 @@ export class DesktopHudDock {
 	private readonly goldText: HTMLSpanElement;
 	private readonly quickBtn: HTMLButtonElement;
 	private readonly invGrid: HTMLDivElement;
+	private readonly buffsEl: HTMLDivElement;
 	private readonly abilityBtns = new Map<AbilitySlot, HTMLButtonElement>();
 	private readonly abilityCds = new Map<AbilitySlot, HTMLSpanElement>();
 	private readonly abilityLvls = new Map<AbilitySlot, HTMLButtonElement>();
@@ -213,7 +216,10 @@ export class DesktopHudDock {
 			}
 		});
 
-		this.root.append(heroBox, center, shopBox, chatInput);
+		this.buffsEl = document.createElement("div");
+		this.buffsEl.className = "buffs-strip pc-buffs-strip";
+		this.buffsEl.hidden = true;
+		this.root.append(this.buffsEl, heroBox, center, shopBox, chatInput);
 	}
 
 	update(
@@ -221,10 +227,12 @@ export class DesktopHudDock {
 		ownedIds: readonly string[],
 		advice: AdvisorPlan,
 		onFountain: boolean,
+		world?: WorldState,
 	): void {
 		if (this.root.hidden) {
 			return;
 		}
+		renderBuffsStrip(this.buffsEl, player, world);
 		const isDead = player.deadTimer > 0;
 		const specChanged = this.renderedSpec !== player.specId;
 		if (specChanged) {

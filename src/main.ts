@@ -1482,7 +1482,7 @@ function startMatch(
 			hasRamCharge,
 			world,
 		);
-		pcDock.update(player, ownedIds, advice, onFountainNow);
+		pcDock.update(player, ownedIds, advice, onFountainNow, world);
 		shop.update(
 			player,
 			ownedIds,

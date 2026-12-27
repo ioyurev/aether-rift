@@ -814,9 +814,67 @@ body {
 .event-banner[hidden],
 .hud-chip-btn[hidden],
 .lvl-up-btn[hidden],
+.buffs-strip[hidden],
 .ui-tooltip[hidden],
 .ui-tooltip-meta[hidden] {
 	display: none;
+}
+
+.buffs-strip {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	align-items: center;
+	pointer-events: auto;
+}
+
+.mob-buffs-strip {
+	position: absolute;
+	bottom: 84px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 31;
+	max-width: 240px;
+	justify-content: center;
+}
+
+.pc-buffs-strip {
+	position: absolute;
+	bottom: calc(100% + 6px);
+	left: 0;
+	right: 0;
+	justify-content: center;
+}
+
+.buff-chip {
+	position: relative;
+	width: 24px;
+	height: 24px;
+	border-radius: 5px;
+	border: 1.5px solid #4fd18b;
+	background: rgba(14, 24, 34, 0.92);
+	color: #eef6ff;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.buff-chip.is-debuff {
+	border-color: #ff6b74;
+	background: rgba(46, 16, 22, 0.92);
+	color: #ffd0d5;
+}
+
+.buff-timer {
+	position: absolute;
+	right: 1px;
+	bottom: 0;
+	font-size: 8px;
+	font-weight: 700;
+	line-height: 1;
+	background: rgba(6, 10, 16, 0.85);
+	padding: 0 2px;
+	border-radius: 2px;
 }
 
 .ui-tooltip {

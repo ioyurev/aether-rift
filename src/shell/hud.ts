@@ -6,6 +6,7 @@ import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
 import { FACTIONS_LORE } from "../i18n/lore";
+import { renderBuffsStrip } from "./buffs-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
 import { setTooltip } from "./tooltip";
@@ -27,6 +28,7 @@ export class MatchHud {
 	readonly root: HTMLDivElement;
 	private readonly chatFeed: HTMLDivElement;
 	private readonly bannerEl: HTMLDivElement;
+	private readonly buffsEl: HTMLDivElement;
 	private bannerUntilMs = 0;
 	private readonly ramBtn: HTMLButtonElement;
 	private readonly quickBuyBtn: HTMLButtonElement;
@@ -242,11 +244,15 @@ export class MatchHud {
 		this.bannerEl = document.createElement("div");
 		this.bannerEl.className = "event-banner";
 		this.bannerEl.hidden = true;
+		this.buffsEl = document.createElement("div");
+		this.buffsEl.className = "buffs-strip mob-buffs-strip";
+		this.buffsEl.hidden = true;
 		this.chatFeed = document.createElement("div");
 		this.chatFeed.className = "chat-feed";
 		this.root.append(
 			top,
 			this.bannerEl,
+			this.buffsEl,
 			bottom,
 			shopBar,
 			commBar,
@@ -315,6 +321,7 @@ export class MatchHud {
 			this.bannerEl.hidden = true;
 		}
 		this.ramBtn.hidden = !hasRamCharge;
+		renderBuffsStrip(this.buffsEl, player, world);
 		this.netEl.textContent = netStatus;
 		this.netEl.classList.toggle("is-good", myPingMs < 60);
 		this.netEl.classList.toggle("is-warn", myPingMs >= 60 && myPingMs <= 120);
