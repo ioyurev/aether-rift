@@ -625,7 +625,9 @@ export class ArenaRenderer {
 						? "#e76f51"
 						: jm.kind === "scuttler"
 							? "#5ec2b7"
-							: "#b06bf5";
+							: jm.kind === "camp"
+								? "#6ba882"
+								: "#b06bf5";
 			ctx.beginPath();
 			ctx.arc(p.x, p.y, jm.radius, 0, Math.PI * 2);
 			ctx.fill();

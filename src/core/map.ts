@@ -8,19 +8,14 @@ import type {
 	Vec2,
 } from "./types";
 
-export const MAP_SCALE = 1.4;
-export const MAP_SIZE = Math.round(4000 * MAP_SCALE);
+export const MAP_SIZE = 5600;
 export const CHAMPION_RADIUS = 26;
-
-function sc(n: number): number {
-	return Math.round(n * MAP_SCALE);
-}
 
 export const FOUNTAINS: Readonly<
 	Record<Team, { readonly pos: Vec2; readonly radius: number }>
 > = {
-	blue: { pos: { x: sc(240), y: sc(3760) }, radius: sc(210) },
-	red: { pos: { x: sc(3760), y: sc(240) }, radius: sc(210) },
+	blue: { pos: { x: 300, y: 5300 }, radius: 210 },
+	red: { pos: { x: 5300, y: 300 }, radius: 210 },
 };
 
 function mirrorPoint(p: Vec2): Vec2 {
@@ -37,13 +32,16 @@ function mirrorRect(
 	return { id, x: MAP_SIZE - (x + w), y: MAP_SIZE - (y + h), w, h };
 }
 
+// Hand-crafted 5600x5600 jungle corridors with normal-sized walls (no uniform stretching)
 const BLUE_SIDE_WALLS: readonly RectObstacle[] = [
-	{ id: "w_top_outer_b", x: sc(520), y: sc(1200), w: sc(220), h: sc(720) },
-	{ id: "w_top_inner_b", x: sc(960), y: sc(2150), w: sc(320), h: sc(240) },
-	{ id: "w_mid_nw_b", x: sc(1120), y: sc(1520), w: sc(260), h: sc(240) },
-	{ id: "w_bot_inner_b", x: sc(1620), y: sc(2820), w: sc(260), h: sc(320) },
-	{ id: "w_bot_outer_b", x: sc(2060), y: sc(3260), w: sc(720), h: sc(220) },
-	{ id: "w_mid_se_b", x: sc(2240), y: sc(2440), w: sc(260), h: sc(240) },
+	{ id: "w_top_north_b", x: 660, y: 1720, w: 200, h: 620 },
+	{ id: "w_top_south_b", x: 660, y: 2620, w: 200, h: 480 },
+	{ id: "w_blue_alcove_b", x: 1320, y: 2880, w: 210, h: 320 },
+	{ id: "w_blue_cap_b", x: 1580, y: 2240, w: 320, h: 190 },
+	{ id: "w_mid_pocket_b", x: 2160, y: 3720, w: 200, h: 250 },
+	{ id: "w_river_ridge_b", x: 3020, y: 3320, w: 240, h: 190 },
+	{ id: "w_bot_west_b", x: 2460, y: 4580, w: 540, h: 200 },
+	{ id: "w_bot_east_b", x: 3320, y: 4580, w: 480, h: 200 },
 ];
 
 export const MAP_WALLS: readonly RectObstacle[] = [
@@ -52,11 +50,14 @@ export const MAP_WALLS: readonly RectObstacle[] = [
 ];
 
 const BLUE_BUSHES: readonly BushZone[] = [
-	{ id: "b_top_lane_b", x: sc(300), y: sc(1750), radius: sc(70) },
-	{ id: "b_mid_river_b", x: sc(1720), y: sc(2280), radius: sc(66) },
-	{ id: "b_bot_lane_b", x: sc(2250), y: sc(3700), radius: sc(70) },
-	{ id: "b_jungle_nw_b", x: sc(1020), y: sc(2560), radius: sc(66) },
-	{ id: "b_jungle_se_b", x: sc(2560), y: sc(2980), radius: sc(66) },
+	{ id: "b_top_lane_b", x: 360, y: 2480, radius: 72 },
+	{ id: "b_top_tri_b", x: 1020, y: 1620, radius: 68 },
+	{ id: "b_blue_pit_b", x: 1420, y: 2640, radius: 68 },
+	{ id: "b_mid_west_b", x: 2340, y: 3120, radius: 70 },
+	{ id: "b_mid_east_b", x: 3120, y: 3620, radius: 70 },
+	{ id: "b_dragon_lip_b", x: 3560, y: 3960, radius: 68 },
+	{ id: "b_bot_tri_b", x: 2160, y: 4460, radius: 68 },
+	{ id: "b_bot_lane_b", x: 3160, y: 5240, radius: 72 },
 ];
 
 export const MAP_BUSHES: readonly BushZone[] = [
@@ -72,65 +73,89 @@ export const JUNGLE_ANCHORS: readonly JungleAnchor[] = [
 		id: "blue_buff_blue",
 		kind: "blue_buff",
 		team: "blue",
-		pos: { x: sc(1180), y: sc(2040) },
+		pos: { x: 1660, y: 2720 },
 	},
 	{
 		id: "red_buff_blue",
 		kind: "red_buff",
 		team: "blue",
-		pos: { x: sc(2140), y: sc(2960) },
+		pos: { x: 2880, y: 4160 },
+	},
+	{
+		id: "camp_north_blue",
+		kind: "camp",
+		team: "blue",
+		pos: { x: 1120, y: 2160 },
+	},
+	{
+		id: "camp_south_blue",
+		kind: "camp",
+		team: "blue",
+		pos: { x: 2240, y: 4220 },
 	},
 	{
 		id: "blue_buff_red",
 		kind: "blue_buff",
 		team: "red",
-		pos: mirrorPoint({ x: sc(1180), y: sc(2040) }),
+		pos: mirrorPoint({ x: 1660, y: 2720 }),
 	},
 	{
 		id: "red_buff_red",
 		kind: "red_buff",
 		team: "red",
-		pos: mirrorPoint({ x: sc(2140), y: sc(2960) }),
+		pos: mirrorPoint({ x: 2880, y: 4160 }),
+	},
+	{
+		id: "camp_north_red",
+		kind: "camp",
+		team: "red",
+		pos: mirrorPoint({ x: 1120, y: 2160 }),
+	},
+	{
+		id: "camp_south_red",
+		kind: "camp",
+		team: "red",
+		pos: mirrorPoint({ x: 2240, y: 4220 }),
 	},
 	{
 		id: "void_pit",
 		kind: "void_pit",
 		team: "neutral",
-		pos: { x: sc(1220), y: sc(1220) },
+		pos: { x: 1780, y: 1780 },
 	},
 	{
 		id: "dragon_pit",
 		kind: "dragon_pit",
 		team: "neutral",
-		pos: { x: sc(2780), y: sc(2780) },
+		pos: { x: 3820, y: 3820 },
 	},
 ];
 
 const BLUE_WAYPOINTS: Readonly<Record<Lane, readonly Vec2[]>> = {
 	top: [
-		{ x: sc(420), y: sc(3320) },
-		{ x: sc(320), y: sc(2400) },
-		{ x: sc(320), y: sc(1100) },
-		{ x: sc(420), y: sc(420) },
-		{ x: sc(1100), y: sc(320) },
-		{ x: sc(2400), y: sc(320) },
-		{ x: sc(3440), y: sc(560) },
+		{ x: 520, y: 4680 },
+		{ x: 360, y: 3400 },
+		{ x: 360, y: 1600 },
+		{ x: 520, y: 520 },
+		{ x: 1600, y: 360 },
+		{ x: 3400, y: 360 },
+		{ x: 4840, y: 760 },
 	],
 	mid: [
-		{ x: sc(760), y: sc(3240) },
-		{ x: sc(1450), y: sc(2550) },
-		{ x: sc(2000), y: sc(2000) },
-		{ x: sc(2550), y: sc(1450) },
-		{ x: sc(3440), y: sc(560) },
+		{ x: 1080, y: 4520 },
+		{ x: 2040, y: 3560 },
+		{ x: 2800, y: 2800 },
+		{ x: 3560, y: 2040 },
+		{ x: 4840, y: 760 },
 	],
 	bot: [
-		{ x: sc(680), y: sc(3580) },
-		{ x: sc(1600), y: sc(3680) },
-		{ x: sc(2900), y: sc(3680) },
-		{ x: sc(3580), y: sc(3580) },
-		{ x: sc(3680), y: sc(2900) },
-		{ x: sc(3680), y: sc(1600) },
-		{ x: sc(3440), y: sc(560) },
+		{ x: 920, y: 5080 },
+		{ x: 2200, y: 5240 },
+		{ x: 4000, y: 5240 },
+		{ x: 5080, y: 5080 },
+		{ x: 5240, y: 4000 },
+		{ x: 5240, y: 2200 },
+		{ x: 4840, y: 760 },
 	],
 };
 
@@ -157,16 +182,16 @@ export function createInitialTowers(): TowerState[] {
 		readonly tier: 1 | 2 | 3 | 4;
 		readonly pos: Vec2;
 	}> = [
-		{ lane: "top", tier: 1, pos: { x: sc(320), y: sc(1420) } },
-		{ lane: "top", tier: 2, pos: { x: sc(320), y: sc(2340) } },
-		{ lane: "top", tier: 3, pos: { x: sc(420), y: sc(3060) } },
-		{ lane: "mid", tier: 1, pos: { x: sc(1520), y: sc(2480) } },
-		{ lane: "mid", tier: 2, pos: { x: sc(1120), y: sc(2880) } },
-		{ lane: "mid", tier: 3, pos: { x: sc(840), y: sc(3160) } },
-		{ lane: "bot", tier: 1, pos: { x: sc(2580), y: sc(3680) } },
-		{ lane: "bot", tier: 2, pos: { x: sc(1660), y: sc(3680) } },
-		{ lane: "bot", tier: 3, pos: { x: sc(940), y: sc(3580) } },
-		{ lane: "nexus", tier: 4, pos: { x: sc(560), y: sc(3440) } },
+		{ lane: "top", tier: 1, pos: { x: 360, y: 2100 } },
+		{ lane: "top", tier: 2, pos: { x: 360, y: 3350 } },
+		{ lane: "top", tier: 3, pos: { x: 460, y: 4420 } },
+		{ lane: "mid", tier: 1, pos: { x: 2180, y: 3420 } },
+		{ lane: "mid", tier: 2, pos: { x: 1640, y: 3960 } },
+		{ lane: "mid", tier: 3, pos: { x: 1160, y: 4440 } },
+		{ lane: "bot", tier: 1, pos: { x: 3500, y: 5240 } },
+		{ lane: "bot", tier: 2, pos: { x: 2250, y: 5240 } },
+		{ lane: "bot", tier: 3, pos: { x: 1180, y: 5140 } },
+		{ lane: "nexus", tier: 4, pos: { x: 760, y: 4840 } },
 	];
 
 	const makeTower = (

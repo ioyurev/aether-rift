@@ -368,11 +368,64 @@ export class MatchHud {
 		if (!this.scoreboard.hidden) {
 			const timeline = document.createElement("div");
 			timeline.className = "hint-line";
-			const enemyTeam = player.team === "blue" ? "red" : "blue";
-			const epicSummary = world
-				? ` | ${FACTIONS_LORE.ally}: Др. ${world.teamBuffs[player.team].dragonsKilled}${world.teamBuffs[player.team].lordRemaining > 0 ? " + Владыка" : ""}${world.teamBuffs[player.team].elderRemaining > 0 ? " + Древний" : ""} · ${FACTIONS_LORE.enemy}: Др. ${world.teamBuffs[enemyTeam].dragonsKilled}${world.teamBuffs[enemyTeam].lordRemaining > 0 ? " + Владыка" : ""}${world.teamBuffs[enemyTeam].elderRemaining > 0 ? " + Древний" : ""}`
-				: "";
-			timeline.textContent = `Пластины до 6:00 · Владыка с 8:00 · Древний с 10:00 · Смерть башен с 18:00${epicSummary}`;
+			timeline.textContent =
+				"Пластины до 6:00 · Владыка с 8:00 · Древний с 10:00 · Смерть башен с 18:00";
+			const epicStrip = document.createElement("div");
+			epicStrip.className = "epic-strip";
+			if (world) {
+				const dragonTooltips: Readonly<Record<string, string>> = {
+					dragon_fire: "Огненный дракон (+6 % AD/AP)",
+					dragon_earth: "Горный дракон (+8 % брони/МР)",
+					dragon_ocean: "Океанский дракон (+реген маны)",
+				};
+				const dragonColors: Readonly<Record<string, string>> = {
+					dragon_fire: "#ff7b54",
+					dragon_earth: "#f2c96b",
+					dragon_ocean: "#52d1dc",
+				};
+				const makeTeamEpics = (
+					team: "blue" | "red",
+					label: string,
+				): HTMLDivElement => {
+					const box = document.createElement("div");
+					box.className =
+						team === player.team ? "epic-team is-ally" : "epic-team is-enemy";
+					const head = document.createElement("span");
+					head.textContent = label;
+					box.append(head);
+					const tb = world.teamBuffs[team];
+					for (const el of tb.dragonElements) {
+						const badge = document.createElement("span");
+						badge.className = "epic-badge";
+						badge.title = dragonTooltips[el] ?? el;
+						badge.style.color = dragonColors[el] ?? "#eef2f7";
+						badge.append(createIcon(el, 15));
+						box.append(badge);
+					}
+					if (tb.elderRemaining > 0) {
+						const b = document.createElement("span");
+						b.className = "epic-badge";
+						b.title = `Древний дракон (${Math.ceil(tb.elderRemaining)} с)`;
+						b.style.color = "#ffe082";
+						b.append(createIcon("elder_dragon", 15));
+						box.append(b);
+					}
+					if (tb.lordRemaining > 0) {
+						const b = document.createElement("span");
+						b.className = "epic-badge";
+						b.title = `Владыка Разлома (${Math.ceil(tb.lordRemaining)} с)`;
+						b.style.color = "#c792ff";
+						b.append(createIcon("rift_lord", 15));
+						box.append(b);
+					}
+					return box;
+				};
+				const enemyTeam = player.team === "blue" ? "red" : "blue";
+				epicStrip.append(
+					makeTeamEpics(player.team, FACTIONS_LORE.ally),
+					makeTeamEpics(enemyTeam, FACTIONS_LORE.enemy),
+				);
+			}
 			const allowed = canSurrender(state.time);
 			this.surrenderBtn.disabled = !allowed;
 			this.surrenderBtn.textContent = allowed ? "Сдаться" : "Сдаться (с 5:00)";
@@ -393,7 +446,12 @@ export class MatchHud {
 				);
 				return row;
 			});
-			this.scoreboard.replaceChildren(timeline, ...rows, this.surrenderBtn);
+			this.scoreboard.replaceChildren(
+				timeline,
+				epicStrip,
+				...rows,
+				this.surrenderBtn,
+			);
 		}
 
 		if (state.phase === "ended") {

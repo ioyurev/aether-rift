@@ -33,6 +33,7 @@ const MINION_KINDS: readonly MinionState["kind"][] = [
 const MONSTER_KINDS: readonly JungleMonster["kind"][] = [
 	"blue_buff",
 	"red_buff",
+	"camp",
 	"scuttler",
 	"dragon_fire",
 	"dragon_earth",

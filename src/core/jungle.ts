@@ -1,11 +1,5 @@
 import { applyDamage, applyHeal } from "./abilities";
-import {
-	dist,
-	JUNGLE_ANCHORS,
-	LANE_WAYPOINTS,
-	MAP_SCALE,
-	normalize,
-} from "./map";
+import { dist, JUNGLE_ANCHORS, LANE_WAYPOINTS, normalize } from "./map";
 import { type NavGrid, resolveWallCollision } from "./navgrid";
 import type { ChampionState, GameState, Lane, Team, Vec2 } from "./types";
 import {
@@ -17,6 +11,7 @@ import {
 type MonsterKind =
 	| "blue_buff"
 	| "red_buff"
+	| "camp"
 	| "scuttler"
 	| "dragon_fire"
 	| "dragon_earth"
@@ -53,8 +48,11 @@ export interface JunglePlant {
 	respawnTimer: number;
 }
 
+type DragonElement = "dragon_fire" | "dragon_earth" | "dragon_ocean";
+
 interface TeamEpicBuffs {
 	dragonsKilled: number;
+	dragonElements: DragonElement[];
 	elderRemaining: number;
 	lordRemaining: number;
 }
@@ -87,6 +85,7 @@ export interface WorldState {
 export const EPIC_BUFF_NAMES: Readonly<Record<MonsterKind, string>> = {
 	blue_buff: "Синий страж",
 	red_buff: "Красный великан",
+	camp: "Лесной страж",
 	scuttler: "Речной краб",
 	dragon_fire: "Огненный дракон",
 	dragon_earth: "Горный дракон",
@@ -157,6 +156,14 @@ export function createWorldState(): WorldState {
 		} else if (anchor.kind === "red_buff") {
 			monsters.push(makeMonster(`jm_${seq}`, "red_buff", anchor.pos));
 			seq += 1;
+		} else if (anchor.kind === "camp") {
+			const minor = makeMonster(`jm_${seq}`, "camp", anchor.pos);
+			minor.ad = 28;
+			minor.hp = 1050;
+			minor.maxHp = 1050;
+			minor.fleeing = false;
+			monsters.push(minor);
+			seq += 1;
 		} else if (anchor.kind === "dragon_pit") {
 			monsters.push(makeMonster(`jm_${seq}`, "dragon_fire", anchor.pos));
 			seq += 1;
@@ -165,55 +172,79 @@ export function createWorldState(): WorldState {
 			seq += 1;
 		}
 	}
-	const p = (x: number, y: number): Vec2 => ({
-		x: Math.round(x * MAP_SCALE),
-		y: Math.round(y * MAP_SCALE),
-	});
-	monsters.push(makeMonster(`jm_${seq}`, "scuttler", p(1700, 1700)));
+	monsters.push(makeMonster(`jm_${seq}`, "scuttler", { x: 2360, y: 2360 }));
 	seq += 1;
-	monsters.push(makeMonster(`jm_${seq}`, "scuttler", p(2300, 2300)));
+	monsters.push(makeMonster(`jm_${seq}`, "scuttler", { x: 3240, y: 3240 }));
 	seq += 1;
 
 	const plants: JunglePlant[] = [
 		{
 			id: "pl_heal_1",
 			kind: "healing_fruit",
-			pos: p(1500, 1500),
+			pos: { x: 2080, y: 2080 },
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_heal_2",
 			kind: "healing_fruit",
-			pos: p(2500, 2500),
+			pos: { x: 3520, y: 3520 },
+			alive: true,
+			respawnTimer: 0,
+		},
+		{
+			id: "pl_heal_3",
+			kind: "healing_fruit",
+			pos: { x: 640, y: 3120 },
+			alive: true,
+			respawnTimer: 0,
+		},
+		{
+			id: "pl_heal_4",
+			kind: "healing_fruit",
+			pos: { x: 4960, y: 2480 },
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_blast_1",
 			kind: "blast_cone",
-			pos: p(960, 1850),
+			pos: { x: 1260, y: 2540 },
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_blast_2",
 			kind: "blast_cone",
-			pos: p(3040, 2150),
+			pos: { x: 4340, y: 3060 },
+			alive: true,
+			respawnTimer: 0,
+		},
+		{
+			id: "pl_blast_3",
+			kind: "blast_cone",
+			pos: { x: 2640, y: 4040 },
+			alive: true,
+			respawnTimer: 0,
+		},
+		{
+			id: "pl_blast_4",
+			kind: "blast_cone",
+			pos: { x: 2960, y: 1560 },
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_scry_1",
 			kind: "scryer_bloom",
-			pos: p(1560, 2100),
+			pos: { x: 2040, y: 2920 },
 			alive: true,
 			respawnTimer: 0,
 		},
 		{
 			id: "pl_scry_2",
 			kind: "scryer_bloom",
-			pos: p(2440, 1900),
+			pos: { x: 3560, y: 2680 },
 			alive: true,
 			respawnTimer: 0,
 		},
@@ -223,8 +254,18 @@ export function createWorldState(): WorldState {
 		monsters,
 		plants,
 		teamBuffs: {
-			blue: { dragonsKilled: 0, elderRemaining: 0, lordRemaining: 0 },
-			red: { dragonsKilled: 0, elderRemaining: 0, lordRemaining: 0 },
+			blue: {
+				dragonsKilled: 0,
+				dragonElements: [],
+				elderRemaining: 0,
+				lordRemaining: 0,
+			},
+			red: {
+				dragonsKilled: 0,
+				dragonElements: [],
+				elderRemaining: 0,
+				lordRemaining: 0,
+			},
 		},
 		champBuffs: {},
 		smiteKills: {},
@@ -266,7 +307,7 @@ export function transferJungleBuffsOnKill(
 }
 
 export function damageMonster(
-	_state: GameState,
+	state: GameState,
 	world: WorldState,
 	vision: VisionState,
 	monster: JungleMonster,
@@ -324,7 +365,34 @@ export function damageMonster(
 		world.teamBuffs[killer.team].elderRemaining = 120;
 		monster.respawnTimer = 180;
 	} else {
-		world.teamBuffs[killer.team].dragonsKilled += 1;
+		const tb = world.teamBuffs[killer.team];
+		tb.dragonsKilled += 1;
+		const el: DragonElement =
+			monster.kind === "dragon_earth" || monster.kind === "dragon_ocean"
+				? monster.kind
+				: "dragon_fire";
+		tb.dragonElements.push(el);
+		if (el === "dragon_fire") {
+			for (const ally of state.champions) {
+				if (ally.team === killer.team) {
+					ally.ad = Math.round(ally.ad * 1.06);
+					ally.ap = Math.round(ally.ap * 1.06);
+				}
+			}
+		} else if (el === "dragon_earth") {
+			for (const ally of state.champions) {
+				if (ally.team === killer.team) {
+					ally.armor = Math.round(ally.armor * 1.08);
+					ally.mr = Math.round(ally.mr * 1.08);
+				}
+			}
+		} else {
+			for (const ally of state.champions) {
+				if (ally.team === killer.team) {
+					ally.manaRegen += 2.5;
+				}
+			}
+		}
 		monster.respawnTimer = 150;
 	}
 

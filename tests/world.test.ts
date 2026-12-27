@@ -123,7 +123,10 @@ describe("Full jungle, plants, Smite upgrade, and 4 epic river objects", () => {
 		expect(summonVoidRam(world, blue, "mid")).toBe(true);
 		expect(world.summonedRams.length).toBe(1);
 
+		const adBefore = blue.ad;
 		damageMonster(state, world, vision, dragon, 10000, blue);
+		expect(world.teamBuffs.blue.dragonElements).toEqual(["dragon_fire"]);
+		expect(blue.ad).toBeGreaterThan(adBefore);
 		state.time = 610;
 		stepWorld(state, world, 200);
 		expect(ram.kind).toBe("rift_lord");

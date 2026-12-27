@@ -9,7 +9,6 @@ import {
 	CHAMPION_RADIUS,
 	JUNGLE_ANCHORS,
 	MAP_BUSHES,
-	MAP_SCALE,
 	MAP_SIZE,
 	MAP_WALLS,
 	toClientCoords,
@@ -40,22 +39,22 @@ describe("3-lane map and 180-degree client rotation", () => {
 			y: MAP_SIZE - 2740,
 		});
 		expect(toWorldDir({ x: 1, y: -0.5 }, "red")).toEqual({ x: -1, y: 0.5 });
-		expect(MAP_WALLS.length).toBe(12);
-		expect(MAP_BUSHES.length).toBe(10);
-		expect(JUNGLE_ANCHORS.length).toBe(6);
+		expect(MAP_WALLS.length).toBe(16);
+		expect(MAP_BUSHES.length).toBe(16);
+		expect(JUNGLE_ANCHORS.length).toBe(10);
 	});
 
 	it("routes paths around jungle walls via NavGrid A* without clipping obstacles", () => {
 		const grid = createNavGrid(MAP_WALLS);
-		const start = { x: 420 * MAP_SCALE, y: 1550 * MAP_SCALE };
-		const goal = { x: 860 * MAP_SCALE, y: 1550 * MAP_SCALE };
+		const start = { x: 520, y: 2020 };
+		const goal = { x: 1020, y: 2020 };
 		const path = findPath(grid, start, goal);
 		expect(path.length).toBeGreaterThan(1);
 		for (const wp of path) {
 			expect(isPointWalkable(grid, wp, CHAMPION_RADIUS - 2)).toBe(true);
 		}
 		const pushed = resolveWallCollision(
-			{ x: 600 * MAP_SCALE, y: 1500 * MAP_SCALE },
+			{ x: 740, y: 2000 },
 			CHAMPION_RADIUS,
 			MAP_WALLS,
 		);

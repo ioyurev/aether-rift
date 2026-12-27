@@ -26,6 +26,12 @@ const ICON_PATHS: Readonly<Record<string, string>> = {
 	mute: "M4 9h4l5-4v14l-5-4H4V9zM17 9l4 6M21 9l-4 6",
 	settings:
 		"M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+	dragon_fire:
+		"M12 3c2 3.5 5.5 6 5.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-4.2 3-5.8-.2 2 .8 2.8 1.5 3-.1-2.5.4-4.8 1-7.2z",
+	dragon_earth: "M12 3l8 5v6l-8 7-8-7V8l8-5zm0 4v10",
+	dragon_ocean: "M12 3c4 5 6.5 8 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 11 8 8 12 3z",
+	elder_dragon: "M12 2l3 6 6 2-4.5 4.5L18 21l-6-3-6 3 1.5-6.5L3 10l6-2 3-6z",
+	rift_lord: "M4 17l3-10 5 4 5-4 3 10H4zm3 3h10",
 };
 
 export function createIcon(name: string, size = 22): SVGSVGElement {

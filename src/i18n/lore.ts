@@ -111,6 +111,7 @@ export const RUNE_LORE: Readonly<Record<string, string>> = {
 export const MONSTER_LORE: Readonly<Record<string, string>> = {
 	blue_buff: "Хранит холодный источник маны и ускорения.",
 	red_buff: "Питает удары жаром расколотого камня.",
+	camp: "Обычный страж лесных троп, хранящий немного золота и опыта.",
 	scuttler: "Осторожный дух течения, оставляющий светлый след.",
 	dragon_fire: "Порождение нижнего разлома, разжигающее мощь команды.",
 	dragon_earth: "Каменный страж, укрепляющий броню союзников.",
