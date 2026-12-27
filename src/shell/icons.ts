@@ -33,8 +33,14 @@ const ICON_PATHS: Readonly<Record<string, string>> = {
 	elder_dragon: "M12 2l3 6 6 2-4.5 4.5L18 21l-6-3-6 3 1.5-6.5L3 10l6-2 3-6z",
 	rift_lord: "M4 17l3-10 5 4 5-4 3 10H4zm3 3h10",
 	ward: "M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+	control_ward: "M12 2l5 7-5 12-5-12 5-7zm0 5l-2 2 2 3 2-3-2-2z",
 	sweeper:
 		"M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 12l6-4M12 7a5 5 0 0 1 5 5",
+	rune_sustained: "M6 18L18 6M8 6h10v10M4 14l6 6",
+	rune_burst: "M13 2L4 14h7l-1 8 10-12h-7l0-8z",
+	rune_tempo: "M5 12h14M13 6l6 6-6 6M4 7l4 5-4 5",
+	rune_bulwark: "M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z",
+	rune_aegis: "M12 4a8 8 0 1 0 8 8c-2.5 2-5.5 2-8-2-2.5 4-5.5 4-8 2",
 	lane_top: "M4 18V4h14M10 10l8 8",
 	lane_jungle:
 		"M12 3c-3 4-4 7-4 11a4 4 0 0 0 8 0c0-4-1-7-4-11zM6 19c1.5-2 3-3 6-3s4.5 1 6 3",

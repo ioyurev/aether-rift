@@ -70,16 +70,21 @@ import {
 } from "./core/simulation";
 import type {
 	ChampionState,
+	MatchParticipantConfig,
 	PlayerCommand,
 	SummonerSpellId,
 	Team,
+	TrinketId,
 } from "./core/types";
 import {
+	activateTrinket,
 	createVisionState,
+	damageEnemyWard,
 	filterVisibleForTeam,
-	placeWard,
+	getChampionTrinket,
+	setChampionTrinket,
+	swapTrinketOnBase,
 	tickVision,
-	useSweeper,
 } from "./core/vision";
 import { CHAMPION_LORE, MONSTER_LORE, WORLD_MYTH } from "./i18n/lore";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
@@ -90,6 +95,7 @@ import { DesktopHudDock } from "./shell/hud-desktop";
 import { createIcon } from "./shell/icons";
 import { DesktopInputController } from "./shell/input-desktop";
 import { MobileInputController } from "./shell/input-mobile";
+import { LoadoutBar } from "./shell/loadout-ui";
 import { P2pLobbyPanel } from "./shell/lobby-ui";
 import type { P2pLink } from "./shell/p2p-manual";
 import type { TrysteroRoomConnector } from "./shell/p2p-trystero";
@@ -175,6 +181,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		? (CHAMPION_DEFAULT_KEYSTONE[selectedSpec] ?? "sustained")
 		: "sustained";
 	let selectedSpell2: SummonerSpellId = "heal";
+	let selectedTrinket: TrinketId = "ward";
 
 	const hub = createElement("main", "hub-screen");
 	const bgCanvas = createElement("canvas", "hub-bg");
@@ -322,6 +329,8 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				slotNicknames,
 			},
 			playerNick,
+			undefined,
+			mySlot.trinket ?? "ward",
 		);
 	};
 
@@ -480,6 +489,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 					heroForRoom,
 					selectedKeystone,
 					selectedSpell2,
+					selectedTrinket,
 				);
 				broadcastRoom();
 				roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
@@ -492,6 +502,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 						specId: heroForRoom,
 						keystone: selectedKeystone,
 						spell2: selectedSpell2,
+						trinket: selectedTrinket,
 					}),
 				);
 				roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
@@ -554,6 +565,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 					getCloseReason: () => netCloseReason,
 					getRttMs: () => netRttMs,
 				},
+				undefined,
+				undefined,
+				selectedTrinket,
 			);
 		},
 		onMessage: (buf) => {
@@ -717,11 +731,31 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	}
 	syncLaneButtons();
 
+	const loadoutBar = new LoadoutBar(
+		() => ({
+			keystone: selectedKeystone,
+			spell2: selectedSpell2,
+			trinket: selectedTrinket,
+		}),
+		(patch) => {
+			if (patch.keystone) {
+				selectedKeystone = patch.keystone;
+			}
+			if (patch.spell2) {
+				selectedSpell2 = patch.spell2;
+			}
+			if (patch.trinket) {
+				selectedTrinket = patch.trinket;
+			}
+		},
+	);
+
 	const hero = createElement("div", "hub-hero");
 	hero.append(
 		createElement("h1", undefined, strings.appTitle),
 		createElement("p", "hub-tagline", "Веб-MOBA 5v5 без сервера"),
 		showcaseRow,
+		loadoutBar.root,
 		laneRow,
 	);
 
@@ -743,6 +777,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			undefined,
 			playerNick,
 			selectedRole,
+			selectedTrinket,
 		);
 	});
 	const statsBody = createElement("div", "ab-list");
@@ -803,6 +838,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		hub,
 		roomPanel.root,
 		champOverlay.root,
+		loadoutBar.modal,
 		statsModal,
 		p2pModal,
 		audioModal,
@@ -900,6 +936,7 @@ function startMatch(
 	p2p?: P2pRuntime,
 	localNickname = "Игрок",
 	preferredRole?: ChampionState["role"],
+	trinket: TrinketId = "ward",
 ): void {
 	const enemyTeam: Team = team === "blue" ? "red" : "blue";
 	const enemySpec = specId === "thorn" ? "veyra" : "thorn";
@@ -921,32 +958,39 @@ function startMatch(
 	const allySpecs = roster.filter((id) => id !== specId);
 	const allyRoles = roles.filter((r) => r !== playerRole);
 	const localId = p2p?.localSlotId ?? "player";
-	const participants = p2p?.canonicalParticipants ?? [
-		{
-			id: "player",
-			specId,
-			team,
-			role: playerRole,
-			keystone,
-			summonerSpells: ["flash", spell2] as [SummonerSpellId, SummonerSpellId],
-		},
-		...allySpecs.map((id, i) => ({
-			id: `ally_${i}`,
-			specId: id,
-			team,
-			role: allyRoles[i] ?? "mid",
-		})),
-		...roster.map((id, i) => ({
-			id: `enemy_${i}`,
-			specId: id === enemySpec ? enemySpec : id,
-			team: enemyTeam,
-			role: roles[i] ?? "mid",
-		})),
-	];
+	const participants: readonly MatchParticipantConfig[] =
+		p2p?.canonicalParticipants ?? [
+			{
+				id: "player",
+				specId,
+				team,
+				role: playerRole,
+				keystone,
+				trinket,
+				summonerSpells: ["flash", spell2] as [SummonerSpellId, SummonerSpellId],
+			},
+			...allySpecs.map((id, i) => ({
+				id: `ally_${i}`,
+				specId: id,
+				team,
+				role: allyRoles[i] ?? "mid",
+			})),
+			...roster.map((id, i) => ({
+				id: `enemy_${i}`,
+				specId: id === enemySpec ? enemySpec : id,
+				team: enemyTeam,
+				role: roles[i] ?? "mid",
+			})),
+		];
 	const botIds = new Set(
 		participants.filter((p) => p.id !== localId).map((p) => p.id),
 	);
 	const state = createMatchState(participants);
+	for (const part of participants) {
+		if (part.trinket) {
+			setChampionTrinket(vision, part.id, part.trinket);
+		}
+	}
 	const player =
 		state.champions.find((c) => c.id === localId) ?? state.champions[0];
 	if (!player) {
@@ -1030,6 +1074,11 @@ function startMatch(
 			}
 		},
 		onRecallAutoBuy: startRecallAutoBuy,
+		onSwapTrinket: (tr) => {
+			if (isOnFountain()) {
+				swapTrinketOnBase(vision, player.id, tr, state.time);
+			}
+		},
 	});
 
 	appAudio.unlock();
@@ -1114,17 +1163,26 @@ function startMatch(
 				x: player.pos.x + offsetWorld.x,
 				y: player.pos.y + offsetWorld.y,
 			};
-			if (placeWard(vision, player, target)) {
-				hud.showBanner("Вард установлен (90 с)");
+			if (activateTrinket(vision, player, target, state.time)) {
+				const kind = getChampionTrinket(vision, player.id);
+				hud.showBanner(
+					kind === "control_ward"
+						? "Контрольный тотем установлен"
+						: kind === "sweeper"
+							? "Сканер-линза активирована (10 с)"
+							: "Скрытый вард установлен (90 с)",
+				);
 			}
 		},
 		onUseSweeper: () => {
-			const cleared = useSweeper(vision, player);
-			hud.showBanner(
-				cleared > 0
-					? `Антивард уничтожил вардов: ${cleared} (+${cleared * 30}g)`
-					: "Сканирование области...",
-			);
+			const kind = getChampionTrinket(vision, player.id);
+			if (activateTrinket(vision, player, player.pos, state.time)) {
+				hud.showBanner(
+					kind === "sweeper"
+						? "Сканер-линза активирована (10 с)"
+						: "Тринкет активирован",
+				);
+			}
 		},
 		onSummonRam: () => {
 			if (summonVoidRam(world, player, "mid")) {
@@ -1199,17 +1257,14 @@ function startMatch(
 			pcRecall = true;
 		},
 		onPlaceWard: () => {
-			if (placeWard(vision, player, player.pos)) {
-				hud.showBanner("Вард установлен (90 с)");
+			if (activateTrinket(vision, player, player.pos, state.time)) {
+				hud.showBanner("Тринкет активирован");
 			}
 		},
 		onUseSweeper: () => {
-			const cleared = useSweeper(vision, player);
-			hud.showBanner(
-				cleared > 0
-					? `Антивард уничтожил вардов: ${cleared} (+${cleared * 30}g)`
-					: "Сканирование области...",
-			);
+			if (activateTrinket(vision, player, player.pos, state.time)) {
+				hud.showBanner("Тринкет активирован");
+			}
 		},
 		onSummonRam: () => {
 			if (summonVoidRam(world, player, "mid")) {
@@ -1387,16 +1442,8 @@ function startMatch(
 			if (d.stopNow) {
 				player.path = [];
 			}
-			if (d.wardPos && placeWard(vision, player, d.wardPos)) {
-				hud.showBanner("Вард установлен (90 с)");
-			}
-			if (d.useSweeper) {
-				const cleared = useSweeper(vision, player);
-				hud.showBanner(
-					cleared > 0
-						? `Антивард уничтожил вардов: ${cleared} (+${cleared * 30}g)`
-						: "Сканирование области...",
-				);
+			if (d.wardPos && activateTrinket(vision, player, d.wardPos, state.time)) {
+				hud.showBanner("Тринкет активирован");
 			}
 			if (d.summonRam && summonVoidRam(world, player, "mid")) {
 				hud.showBanner("Таран Бездны призван на центр!");
@@ -1486,19 +1533,38 @@ function startMatch(
 					damageMonster(state, world, vision, hitMonster, player.ad, player);
 					player.attackCooldown = 1 / player.attackSpeed;
 				} else {
-					const plant = world.plants.find(
-						(pl) =>
-							pl.alive && dist(pl.pos, player.pos) <= player.attackRange + 28,
+					const enemyWard = vision.wards.find(
+						(w) =>
+							w.team !== player.team &&
+							w.hp > 0 &&
+							dist(w.pos, player.pos) <= player.attackRange + 32,
 					);
-					if (plant) {
-						hitPlant(state, vision, plant, player, player.facing, navGrid);
-						player.attackCooldown = 0.6;
+					if (enemyWard) {
+						state.attackFx.push({
+							from: { x: player.pos.x, y: player.pos.y },
+							to: { x: enemyWard.pos.x, y: enemyWard.pos.y },
+							kind: player.attackRange > 140 ? "bolt" : "slash",
+							team: player.team,
+							remaining: 0.2,
+							maxLife: 0.2,
+						});
+						damageEnemyWard(vision, enemyWard, player);
+						player.attackCooldown = 1 / player.attackSpeed;
+					} else {
+						const plant = world.plants.find(
+							(pl) =>
+								pl.alive && dist(pl.pos, player.pos) <= player.attackRange + 28,
+						);
+						if (plant) {
+							hitPlant(state, vision, plant, player, player.facing, navGrid);
+							player.attackCooldown = 0.6;
+						}
 					}
 				}
 			}
 			applyBotJungleInteractions(state, world, vision, navGrid, activeBotIds);
 			stepWorld(state, world, SIM_TICK_DT);
-			tickVision(vision, SIM_TICK_DT);
+			tickVision(vision, SIM_TICK_DT, state.time);
 			tickSignals(signals, SIM_TICK_DT);
 			acc -= SIM_TICK_DT;
 		}
@@ -1760,6 +1826,7 @@ function startMatch(
 			onFountainNow,
 			lastBoughtId !== null,
 			pinnedId,
+			getChampionTrinket(vision, player.id),
 		);
 		rafId = requestAnimationFrame(frame);
 	};

@@ -5,6 +5,7 @@ export type DamageType = "physical" | "magic" | "true";
 type CcType = "stun" | "root" | "slow" | "silence" | "knockback" | "stasis";
 export type AbilitySlot = "q" | "w" | "e" | "r";
 export type SummonerSpellId = "flash" | "heal" | "smite" | "ignite";
+export type TrinketId = "ward" | "control_ward" | "sweeper";
 type FocusPreference = "auto" | "minion" | "tower";
 type KeystoneType = "sustained" | "burst" | "tempo" | "bulwark" | "aegis";
 
@@ -296,6 +297,7 @@ export interface MatchParticipantConfig {
 	readonly team: Team;
 	readonly role: Role;
 	readonly keystone?: KeystoneType;
+	readonly trinket?: TrinketId;
 	readonly summonerSpells?: [SummonerSpellId, SummonerSpellId];
 }
 

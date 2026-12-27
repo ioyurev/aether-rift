@@ -16,6 +16,7 @@ import {
 	filterVisibleForTeam,
 	isChampionVisibleToTeam,
 	isInBush,
+	isWardRevealedToTeam,
 	type VisionState,
 } from "../core/vision";
 import {
@@ -1026,20 +1027,41 @@ export class ArenaRenderer {
 			ctx.restore();
 		}
 
-		// Allied wards and active scanner pulses on arena
+		// Allied & exposed/visible enemy wards on arena
 		for (const w of vision.wards) {
-			if (w.team === viewerTeam && w.remaining > 0) {
-				const wp = toClientCoords(w.pos, viewerTeam);
-				ctx.save();
-				ctx.fillStyle = "#52d1dc";
-				ctx.strokeStyle = "#d9fbff";
-				ctx.lineWidth = 2;
-				ctx.beginPath();
-				ctx.arc(wp.x, wp.y, 12, 0, Math.PI * 2);
-				ctx.fill();
-				ctx.stroke();
-				ctx.restore();
+			if (w.remaining <= 0 || w.hp <= 0) {
+				continue;
 			}
+			if (!isWardRevealedToTeam(state, vision, w, viewerTeam)) {
+				continue;
+			}
+			const wp = toClientCoords(w.pos, viewerTeam);
+			const isAlly = w.team === viewerTeam;
+			const isControl = w.kind === "control_ward";
+			ctx.save();
+			ctx.fillStyle = isControl
+				? isAlly
+					? "#cfa8ff"
+					: "#ff6b9d"
+				: isAlly
+					? "#52d1dc"
+					: "#ff7b85";
+			ctx.strokeStyle = w.disabledUntil > state.time ? "#7c8da3" : "#ffffff";
+			ctx.lineWidth = 2;
+			ctx.beginPath();
+			ctx.arc(wp.x, wp.y, isControl ? 14 : 11, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.stroke();
+			this.drawBar(
+				wp.x,
+				wp.y - 19,
+				26,
+				4,
+				w.hp / w.maxHp,
+				isAlly ? "#7be0ff" : "#ff6b74",
+				"#090e14",
+			);
+			ctx.restore();
 		}
 		for (const pu of vision.pulses) {
 			if (pu.team === viewerTeam && pu.remaining > 0) {

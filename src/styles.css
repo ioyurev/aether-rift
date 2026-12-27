@@ -1434,6 +1434,80 @@ body {
 	gap: 8px;
 }
 
+.loadout-strip {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.loadout-slot {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 5px 10px;
+	border-radius: 10px;
+	border: 1px solid rgba(110, 174, 224, 0.42);
+	background: rgba(16, 25, 38, 0.85);
+	color: #eef2f7;
+	cursor: pointer;
+	min-height: 40px;
+}
+
+.loadout-slot-txt {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	line-height: 1.15;
+}
+
+.loadout-slot-txt small {
+	font-size: 9px;
+	color: #8fb4d9;
+}
+
+.loadout-slot-txt strong {
+	font-size: 12px;
+}
+
+.loadout-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 8px;
+}
+
+.loadout-card {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 10px;
+	border-radius: 8px;
+	border: 1px solid #324052;
+	background: #101722;
+	color: #eef2f7;
+	text-align: left;
+	cursor: pointer;
+}
+
+.loadout-card.is-active {
+	border-color: #6bc4ff;
+	background: #1d3147;
+}
+
+.loadout-card-body {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.loadout-card-body strong {
+	font-size: 13px;
+}
+
+.loadout-card-body span {
+	font-size: 11px;
+	color: #b6c2d2;
+}
+
 .hub-nav-arrow {
 	min-width: 44px;
 	min-height: 44px;

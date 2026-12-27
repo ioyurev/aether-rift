@@ -1,15 +1,10 @@
 import { CHAMPIONS } from "../core/champions";
-import {
-	CHAMPION_DEFAULT_KEYSTONE,
-	KEYSTONES,
-	type KeystoneId,
-} from "../core/runes";
+import { CHAMPION_DEFAULT_KEYSTONE, type KeystoneId } from "../core/runes";
 import type { ChampionSpec, SummonerSpellId } from "../core/types";
 import {
 	ABILITY_DESCRIPTIONS,
 	CHAMPION_LORE,
 	PASSIVE_DESCRIPTIONS,
-	RUNE_LORE,
 } from "../i18n/lore";
 import { createAbilityIcon } from "./ability-icons";
 
@@ -112,8 +107,6 @@ export class ChampionOverlay {
 	private selectedSpell2: SummonerSpellId;
 	private readonly gridEl: HTMLDivElement;
 	private readonly dossierEl: HTMLDivElement;
-	private readonly runeRow: HTMLDivElement;
-	private readonly spellRow: HTMLDivElement;
 	private readonly onApply: ChampionOverlayOptions["onApply"];
 
 	constructor(opts: ChampionOverlayOptions) {
@@ -156,15 +149,7 @@ export class ChampionOverlay {
 		this.dossierEl.className = "champ-dossier";
 		body.append(this.gridEl, this.dossierEl);
 
-		const loadout = document.createElement("div");
-		loadout.className = "champ-loadout";
-		this.runeRow = document.createElement("div");
-		this.runeRow.className = "picker-row";
-		this.spellRow = document.createElement("div");
-		this.spellRow.className = "picker-row";
-		loadout.append(this.runeRow, this.spellRow);
-
-		card.append(head, body, loadout);
+		card.append(head, body);
 		this.root.append(card);
 		this.renderAll();
 	}
@@ -256,42 +241,5 @@ export class ChampionOverlay {
 			abList.append(row);
 		}
 		this.dossierEl.replaceChildren(dHead, bars, abList);
-
-		const runeNodes = Object.values(KEYSTONES).map((ks) => {
-			const b = document.createElement("button");
-			b.type = "button";
-			b.className =
-				ks.id === this.selectedKeystone
-					? "btn btn-sm btn-primary"
-					: "btn btn-sm";
-			b.textContent = ks.name;
-			b.title = `${ks.triggerEffect} ${RUNE_LORE[ks.id] ?? ""}`.trim();
-			b.addEventListener("click", () => {
-				this.selectedKeystone = ks.id;
-				this.renderAll();
-			});
-			return b;
-		});
-		this.runeRow.replaceChildren(...runeNodes);
-
-		const spellNodes = (
-			[
-				{ id: "heal", label: "Лечение" },
-				{ id: "smite", label: "Кара" },
-				{ id: "ignite", label: "Поджог" },
-			] as const
-		).map((sp) => {
-			const b = document.createElement("button");
-			b.type = "button";
-			b.className =
-				sp.id === this.selectedSpell2 ? "btn btn-sm btn-primary" : "btn btn-sm";
-			b.textContent = sp.label;
-			b.addEventListener("click", () => {
-				this.selectedSpell2 = sp.id;
-				this.renderAll();
-			});
-			return b;
-		});
-		this.spellRow.replaceChildren(...spellNodes);
 	}
 }

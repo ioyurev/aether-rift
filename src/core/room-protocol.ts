@@ -1,5 +1,10 @@
 import type { KeystoneId } from "./runes";
-import type { MatchParticipantConfig, SummonerSpellId, Team } from "./types";
+import type {
+	MatchParticipantConfig,
+	SummonerSpellId,
+	Team,
+	TrinketId,
+} from "./types";
 
 type Role = MatchParticipantConfig["role"];
 
@@ -14,6 +19,7 @@ export interface RoomSlot {
 	specId: string;
 	keystone: KeystoneId;
 	spell2: SummonerSpellId;
+	trinket?: TrinketId;
 	ready: boolean;
 	pingMs: number;
 }
@@ -61,6 +67,7 @@ export function createRoomState(
 			specId: DEFAULT_SPECS[idx] ?? "thorn",
 			keystone: "sustained",
 			spell2: idx === 1 ? "smite" : "heal",
+			trinket: "ward",
 			ready: false,
 			pingMs: 0,
 		});
@@ -84,6 +91,7 @@ export function assignPeerToFreeSlot(
 	specId: string,
 	keystone: KeystoneId,
 	spell2: SummonerSpellId,
+	trinket: TrinketId = "ward",
 ): RoomSlot | null {
 	const existing = room.slots.find((s) => s.peerId === peerId);
 	if (existing) {
@@ -91,6 +99,7 @@ export function assignPeerToFreeSlot(
 		existing.specId = specId;
 		existing.keystone = keystone;
 		existing.spell2 = spell2;
+		existing.trinket = trinket;
 		return existing;
 	}
 	const blueCount = room.slots.filter(
@@ -111,6 +120,7 @@ export function assignPeerToFreeSlot(
 	free.specId = specId;
 	free.keystone = keystone;
 	free.spell2 = spell2;
+	free.trinket = trinket;
 	free.ready = false;
 	return free;
 }
@@ -130,6 +140,7 @@ export function movePeerToSlot(
 	target.specId = current.specId;
 	target.keystone = current.keystone;
 	target.spell2 = current.spell2;
+	target.trinket = current.trinket;
 	target.ready = false;
 	target.pingMs = current.pingMs;
 
@@ -201,6 +212,7 @@ export function shuffleRoomTeams(room: RoomState): void {
 			dest.specId = h.specId;
 			dest.keystone = h.keystone;
 			dest.spell2 = h.spell2;
+			dest.trinket = h.trinket;
 			dest.pingMs = h.pingMs;
 		}
 	}
@@ -236,6 +248,7 @@ export function buildMatchParticipantsFromRoom(
 		team: s.team,
 		role: s.role,
 		keystone: s.keystone,
+		trinket: s.trinket ?? "ward",
 		summonerSpells: ["flash", s.spell2],
 	}));
 }

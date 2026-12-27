@@ -14,9 +14,11 @@ import { createNavGrid } from "../src/core/navgrid";
 import { createMatchState } from "../src/core/simulation";
 import {
 	createVisionState,
+	damageEnemyWard,
 	filterVisibleForTeam,
 	isChampionVisibleToTeam,
 	placeWard,
+	swapTrinketOnBase,
 	useSweeper,
 } from "../src/core/vision";
 
@@ -68,8 +70,20 @@ describe("Fog of war, bushes, and Scryer's Bloom reveal", () => {
 		).toBe(true);
 
 		const goldBefore = red.gold;
-		expect(useSweeper(vision, red)).toBe(1);
-		expect(red.gold - goldBefore).toBe(30);
+		expect(useSweeper(vision, red, 10)).toBe(1);
+		const ward = vision.wards[0];
+		expect(ward).toBeDefined();
+		if (ward) {
+			damageEnemyWard(vision, ward, red);
+			damageEnemyWard(vision, ward, red);
+			expect(damageEnemyWard(vision, ward, red)).toBe(true);
+			expect(red.gold - goldBefore).toBe(10);
+		}
+		expect(
+			placeWard(vision, red, { x: bush.x, y: bush.y }, 10, "control_ward"),
+		).toBe(true);
+		swapTrinketOnBase(vision, red.id, "sweeper", 10);
+		expect(vision.sweeperCd[red.id]).toBeGreaterThan(0);
 	});
 
 	it("reveals enemies in fog/bush when hitting Scryer's Bloom", () => {

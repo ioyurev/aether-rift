@@ -1,9 +1,10 @@
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, getItemSpec, ITEMS, type ItemSpec } from "../core/items";
-import type { ChampionState } from "../core/types";
+import type { ChampionState, TrinketId } from "../core/types";
 import { ITEM_LORE } from "../i18n/lore";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
+import { TRINKET_META } from "./loadout-ui";
 
 interface ShopCallbacks {
 	readonly onBuy: (item: ItemSpec) => void;
@@ -11,6 +12,7 @@ interface ShopCallbacks {
 	readonly onUndo: () => void;
 	readonly onPin: (itemId: string | null) => void;
 	readonly onRecallAutoBuy: (item: ItemSpec) => void;
+	readonly onSwapTrinket: (trinket: TrinketId) => void;
 }
 
 const CATEGORIES: ReadonlyArray<{
@@ -31,6 +33,7 @@ export class ShopOverlay {
 	private readonly advisorRow: HTMLDivElement;
 	private readonly grid: HTMLDivElement;
 	private readonly ownedRow: HTMLDivElement;
+	private readonly trinketRow: HTMLDivElement;
 	private readonly undoBtn: HTMLButtonElement;
 	private activeCategory = "all";
 	private readonly callbacks: ShopCallbacks;
@@ -87,10 +90,19 @@ export class ShopOverlay {
 
 		this.grid = document.createElement("div");
 		this.grid.className = "shop-grid";
+		this.trinketRow = document.createElement("div");
+		this.trinketRow.className = "shop-owned";
 		this.ownedRow = document.createElement("div");
 		this.ownedRow.className = "shop-owned";
 
-		this.root.append(header, this.advisorRow, tabs, this.grid, this.ownedRow);
+		this.root.append(
+			header,
+			this.advisorRow,
+			tabs,
+			this.grid,
+			this.trinketRow,
+			this.ownedRow,
+		);
 	}
 
 	toggle(): void {
@@ -104,6 +116,7 @@ export class ShopOverlay {
 		onFountain: boolean,
 		canUndo: boolean,
 		pinnedId: string | null,
+		activeTrinket: TrinketId = "ward",
 	): void {
 		if (this.root.hidden) {
 			return;
@@ -206,5 +219,29 @@ export class ShopOverlay {
 			return b;
 		});
 		this.ownedRow.replaceChildren(...ownedNodes);
+
+		const trNodes = (["ward", "control_ward", "sweeper"] as const).map(
+			(tid) => {
+				const meta = TRINKET_META[tid];
+				const b = document.createElement("button");
+				b.type = "button";
+				b.className =
+					tid === activeTrinket
+						? "btn btn-sm btn-primary item-head-row"
+						: "btn btn-sm item-head-row";
+				b.disabled = !onFountain;
+				b.append(createIcon(meta.icon, 16), document.createTextNode(meta.name));
+				b.addEventListener("click", () => this.callbacks.onSwapTrinket(tid));
+				return b;
+			},
+		);
+		this.trinketRow.replaceChildren(
+			document.createTextNode(
+				onFountain
+					? "Тринкет (бесплатно на базе): "
+					: "Смена тринкета только на базе: ",
+			),
+			...trNodes,
+		);
 	}
 }
