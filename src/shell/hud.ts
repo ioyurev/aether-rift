@@ -1,11 +1,16 @@
-import { getChampionSpec } from "../core/champions";
+import { getChampionSpec, SUMMONER_SPELLS } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, type ItemSpec } from "../core/items";
 import type { WorldState } from "../core/jungle";
 import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
-import { FACTIONS_LORE } from "../i18n/lore";
+import {
+	ABILITY_DESCRIPTIONS,
+	FACTIONS_LORE,
+	PASSIVE_DESCRIPTIONS,
+} from "../i18n/lore";
+import { createAbilityIcon } from "./ability-icons";
 import { renderBuffsStrip } from "./buffs-ui";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
@@ -51,6 +56,8 @@ export class MatchHud {
 	private readonly vitalsLabel: HTMLSpanElement;
 	private readonly levelEl: HTMLSpanElement;
 	private readonly scoreboard: HTMLElement;
+	private readonly skillsModal: HTMLElement;
+	private readonly skillsBody: HTMLDivElement;
 	private readonly surrenderBtn: HTMLButtonElement;
 	private readonly endModal: HTMLElement;
 	private readonly endTitle: HTMLHeadingElement;
@@ -89,6 +96,19 @@ export class MatchHud {
 			"Настройки",
 			"Звук, диктор, графика и переключение режима ПК / Смартфон.",
 		);
+		const skillsBtn = document.createElement("button");
+		skillsBtn.type = "button";
+		skillsBtn.className = "hud-icon-btn";
+		skillsBtn.textContent = "?";
+		skillsBtn.setAttribute("aria-label", "Описания умений");
+		setTooltip(
+			skillsBtn,
+			"Описания умений и заклинаний",
+			"Показать подробные описания всех умений текущего героя (удобно на смартфоне).",
+		);
+		skillsBtn.addEventListener("click", () => {
+			this.skillsModal.hidden = !this.skillsModal.hidden;
+		});
 		const tabBtn = this.makeTopBtn("tab", "Сводка", () =>
 			this.toggleScoreboard(),
 		);
@@ -117,6 +137,7 @@ export class MatchHud {
 			this.netEl,
 			muteBtn,
 			settingsBtn,
+			skillsBtn,
 			tabBtn,
 			fsBtn,
 		);
@@ -227,6 +248,28 @@ export class MatchHud {
 		});
 		commBar.append(chatBtn, phraseMenu);
 
+		this.skillsModal = document.createElement("section");
+		this.skillsModal.className = "hub-modal";
+		this.skillsModal.hidden = true;
+		const skCard = document.createElement("div");
+		skCard.className = "hub-modal-card";
+		const skHead = document.createElement("div");
+		skHead.className = "shop-header";
+		const skTitle = document.createElement("strong");
+		skTitle.textContent = "Умения и заклинания героя";
+		const skClose = document.createElement("button");
+		skClose.type = "button";
+		skClose.className = "btn btn-sm";
+		skClose.textContent = "Закрыть";
+		skClose.addEventListener("click", () => {
+			this.skillsModal.hidden = true;
+		});
+		skHead.append(skTitle, skClose);
+		this.skillsBody = document.createElement("div");
+		this.skillsBody.className = "ab-list";
+		skCard.append(skHead, this.skillsBody);
+		this.skillsModal.append(skCard);
+
 		this.scoreboard = document.createElement("section");
 		this.scoreboard.className = "scoreboard-overlay";
 		this.scoreboard.hidden = true;
@@ -285,6 +328,7 @@ export class MatchHud {
 			commBar,
 			this.chatFeed,
 			this.scoreboard,
+			this.skillsModal,
 			this.endModal,
 		);
 	}
@@ -487,6 +531,47 @@ export class MatchHud {
 			player.deadTimer > 0
 				? `Возрождение: ${Math.ceil(player.deadTimer)} с`
 				: `${Math.round(player.hp)}/${Math.round(player.maxHp)} HP`;
+
+		if (!this.skillsModal.hidden) {
+			const spec = getChampionSpec(player.specId);
+			const rows: HTMLElement[] = [];
+			const pRow = document.createElement("div");
+			pRow.className = "ab-item";
+			pRow.textContent = `P · ${spec.passiveName}: ${PASSIVE_DESCRIPTIONS[spec.id] ?? ""}`;
+			rows.push(pRow);
+			for (const slot of ["q", "w", "e", "r"] as const) {
+				const ab = spec.abilities[slot];
+				const rank = player.abilityLevels[slot];
+				const r = document.createElement("div");
+				r.className = "ab-item item-head-row";
+				r.replaceChildren(
+					createAbilityIcon(spec.id, slot, 24),
+					document.createTextNode(
+						`${slot.toUpperCase()} (Ур.${rank}) · ${ab.name} — КД ${ab.cooldown} с, мана ${ab.manaCost}. ${ABILITY_DESCRIPTIONS[ab.id] ?? ""}`,
+					),
+				);
+				rows.push(r);
+			}
+			for (const idx of [0, 1] as const) {
+				const sid = player.summonerSpells[idx];
+				const sm = SUMMONER_SPELLS[sid];
+				const r = document.createElement("div");
+				r.className = "ab-item item-head-row";
+				r.replaceChildren(
+					createIcon(sid, 18),
+					document.createTextNode(
+						`${idx === 0 ? "D" : "F"} · ${sm.name} (КД ${sm.cooldown} с)`,
+					),
+				);
+				rows.push(r);
+			}
+			const hint = document.createElement("div");
+			hint.className = "hint-line";
+			hint.textContent =
+				"На смартфоне: коснитесь любого баффа, дебаффа, портрета или предмета, чтобы увидеть подсказку.";
+			rows.push(hint);
+			this.skillsBody.replaceChildren(...rows);
+		}
 
 		if (!this.scoreboard.hidden) {
 			const timeline = document.createElement("div");

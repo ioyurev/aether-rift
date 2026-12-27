@@ -13,9 +13,7 @@ export function installTooltipManager(): void {
 	if (typeof window === "undefined" || typeof document === "undefined") {
 		return;
 	}
-	if (!window.matchMedia?.("(hover: hover)").matches) {
-		return;
-	}
+	const supportsHover = window.matchMedia?.("(hover: hover)").matches ?? false;
 	const tip = document.createElement("div");
 	tip.className = "ui-tooltip";
 	tip.hidden = true;
@@ -59,33 +57,57 @@ export function installTooltipManager(): void {
 		position(target.getBoundingClientRect());
 	};
 
-	document.addEventListener("pointerover", (e) => {
-		const el = (e.target as HTMLElement | null)?.closest(
-			"[data-tip-title]",
-		) as HTMLElement | null;
-		if (el) {
-			showFor(el);
-		}
-	});
+	let touchHideTimer: number | null = null;
 
-	document.addEventListener("pointerout", (e) => {
-		if (!activeTarget) {
-			return;
-		}
-		const rel = e.relatedTarget as HTMLElement | null;
-		if (rel && activeTarget.contains(rel)) {
-			return;
-		}
-		if (
-			(e.target as HTMLElement | null)?.closest("[data-tip-title]") ===
-			activeTarget
-		) {
-			activeTarget = null;
-			tip.hidden = true;
-		}
-	});
+	if (supportsHover) {
+		document.addEventListener("pointerover", (e) => {
+			if (e.pointerType === "touch") {
+				return;
+			}
+			const el = (e.target as HTMLElement | null)?.closest(
+				"[data-tip-title]",
+			) as HTMLElement | null;
+			if (el) {
+				showFor(el);
+			}
+		});
 
-	window.addEventListener("pointerdown", () => {
+		document.addEventListener("pointerout", (e) => {
+			if (!activeTarget) {
+				return;
+			}
+			const rel = e.relatedTarget as HTMLElement | null;
+			if (rel && activeTarget.contains(rel)) {
+				return;
+			}
+			if (
+				(e.target as HTMLElement | null)?.closest("[data-tip-title]") ===
+				activeTarget
+			) {
+				activeTarget = null;
+				tip.hidden = true;
+			}
+		});
+	}
+
+	window.addEventListener("pointerdown", (e) => {
+		if (touchHideTimer !== null) {
+			window.clearTimeout(touchHideTimer);
+			touchHideTimer = null;
+		}
+		if (e.pointerType === "touch") {
+			const el = (e.target as HTMLElement | null)?.closest(
+				"[data-tip-title]",
+			) as HTMLElement | null;
+			if (el) {
+				showFor(el);
+				touchHideTimer = window.setTimeout(() => {
+					activeTarget = null;
+					tip.hidden = true;
+				}, 3500);
+				return;
+			}
+		}
 		activeTarget = null;
 		tip.hidden = true;
 	});

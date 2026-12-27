@@ -17,6 +17,7 @@ import {
 import {
 	dist,
 	FOUNTAINS,
+	JUNGLE_ANCHORS,
 	MAP_BUSHES,
 	MAP_WALLS,
 	toClientCoords,
@@ -1055,9 +1056,10 @@ function startMatch(
 		onEmitPing: (kind, text) => {
 			appAudio.unlock();
 			appAudio.playPing();
+			const dragonPit = JUNGLE_ANCHORS.find((a) => a.kind === "dragon_pit");
 			const targetPos =
-				kind === "objective"
-					? { x: 2780, y: 2780 }
+				kind === "objective" && dragonPit
+					? dragonPit.pos
 					: { x: player.pos.x, y: player.pos.y };
 			emitSignal(
 				signals,
@@ -1161,9 +1163,10 @@ function startMatch(
 	const radial = new RadialPingMenu((kind, text) => {
 		appAudio.unlock();
 		appAudio.playPing();
+		const dragonPit = JUNGLE_ANCHORS.find((a) => a.kind === "dragon_pit");
 		const targetPos =
-			kind === "objective"
-				? { x: 3820, y: 3820 }
+			kind === "objective" && dragonPit
+				? dragonPit.pos
 				: { x: player.pos.x, y: player.pos.y };
 		emitSignal(
 			signals,

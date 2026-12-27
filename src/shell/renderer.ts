@@ -93,8 +93,8 @@ export class ArenaRenderer {
 		this.staticMap.width = 1024;
 		this.staticMap.height = 1024;
 		this.fogCanvas = document.createElement("canvas");
-		this.fogCanvas.width = 256;
-		this.fogCanvas.height = 256;
+		this.fogCanvas.width = 512;
+		this.fogCanvas.height = 512;
 		this.bakeStaticMap();
 		this.resize();
 	}
@@ -197,7 +197,7 @@ export class ArenaRenderer {
 		ctx.translate(this.width * 0.5, this.height * 0.5);
 		ctx.scale(zoom, zoom);
 		ctx.translate(-this.camClient.x, -this.camClient.y);
-		ctx.drawImage(this.staticMap, 0, 0, MAP_SIZE, MAP_SIZE);
+		this.drawTerrainVectors(ctx);
 		ctx.strokeStyle = `rgba(110, 232, 245, ${0.14 + 0.06 * Math.sin(this.animTime * 2.2)})`;
 		ctx.lineWidth = 42;
 		ctx.setLineDash([48, 86]);
@@ -247,26 +247,32 @@ export class ArenaRenderer {
 		const scale = this.staticMap.width / MAP_SIZE;
 		mctx.save();
 		mctx.scale(scale, scale);
+		this.drawTerrainVectors(mctx);
+		mctx.restore();
+	}
+
+	private drawTerrainVectors(mctx: CanvasRenderingContext2D): void {
 		mctx.fillStyle = "#101722";
 		mctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
 
-		// Deterministic slate terrain tiles
+		// Deterministic slate terrain tiles across full MAP_SIZE
+		const span = MAP_SIZE - 200;
 		mctx.fillStyle = "#151f2d";
-		for (let i = 0; i < 64; i += 1) {
-			const px = ((i * 571) % 3800) + 100;
-			const py = ((i * 937) % 3800) + 100;
+		for (let i = 0; i < 84; i += 1) {
+			const px = ((i * 571) % span) + 100;
+			const py = ((i * 937) % span) + 100;
 			mctx.beginPath();
 			mctx.arc(px, py, 90 + (i % 4) * 38, 0, Math.PI * 2);
 			mctx.fill();
 		}
 
-		// River diagonal
+		// Full river diagonal across MAP_SIZE
 		mctx.strokeStyle = "rgba(38, 128, 160, 0.42)";
 		mctx.lineWidth = 340;
 		mctx.lineCap = "round";
 		mctx.beginPath();
 		mctx.moveTo(420, 420);
-		mctx.lineTo(3580, 3580);
+		mctx.lineTo(MAP_SIZE - 420, MAP_SIZE - 420);
 		mctx.stroke();
 		mctx.strokeStyle = "rgba(70, 186, 214, 0.2)";
 		mctx.lineWidth = 140;
@@ -357,8 +363,6 @@ export class ArenaRenderer {
 			mctx.lineWidth = 6;
 			mctx.stroke();
 		}
-
-		mctx.restore();
 	}
 
 	private trackFeedback(
@@ -606,13 +610,13 @@ export class ArenaRenderer {
 		ctx.scale(zoom, zoom);
 		ctx.translate(-this.camClient.x, -this.camClient.y);
 
-		// Draw baked terrain rotated 180 deg for Red team
+		// Render crisp native-DPR vector terrain (eliminates upscaled bitmap stair-stepping)
 		ctx.save();
 		if (viewerTeam === "red") {
 			ctx.translate(MAP_SIZE, MAP_SIZE);
 			ctx.rotate(Math.PI);
 		}
-		ctx.drawImage(this.staticMap, 0, 0, MAP_SIZE, MAP_SIZE);
+		this.drawTerrainVectors(ctx);
 		ctx.restore();
 
 		// Decorated sanctuary fountains and base plazas (relative blue/red)
@@ -700,7 +704,7 @@ export class ArenaRenderer {
 			ctx.restore();
 		}
 
-		// Subtle animated river shimmer
+		// Subtle animated river shimmer across full MAP_SIZE
 		if (!settings.simpleEffects) {
 			ctx.strokeStyle = `rgba(110, 232, 245, ${0.12 + 0.06 * Math.sin(this.animTime * 2.4)})`;
 			ctx.lineWidth = 42;
@@ -708,7 +712,7 @@ export class ArenaRenderer {
 			ctx.lineDashOffset = -this.animTime * 40;
 			ctx.beginPath();
 			ctx.moveTo(420, 420);
-			ctx.lineTo(3580, 3580);
+			ctx.lineTo(MAP_SIZE - 420, MAP_SIZE - 420);
 			ctx.stroke();
 			ctx.setLineDash([]);
 		}
@@ -1158,6 +1162,7 @@ export class ArenaRenderer {
 			visibleChampIds,
 			player,
 			viewerTeam,
+			aim,
 		);
 	}
 
@@ -1186,6 +1191,7 @@ export class ArenaRenderer {
 		visibleChampIds: ReadonlySet<string>,
 		player: ChampionState,
 		viewerTeam: Team,
+		aim: AimPreview,
 	): void {
 		const ctx = this.ctx;
 		const { x0, y0, s } = this.getMinimapRect();
@@ -1296,6 +1302,62 @@ export class ArenaRenderer {
 				ctx.fill();
 			}
 		}
+		// Global / long-range projectiles and long-range aim indicators on minimap
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(x0, y0, s, s);
+		ctx.clip();
+		for (const pr of state.projectiles) {
+			if (pr.maxRange < 650 && pr.team !== viewerTeam) {
+				continue;
+			}
+			const pp = toClientCoords(
+				this.smoothPos.get(pr.id) ?? pr.pos,
+				viewerTeam,
+			);
+			ctx.fillStyle = pr.team === viewerTeam ? "#7be0ff" : "#ff6b74";
+			ctx.strokeStyle = "#ffffff";
+			ctx.lineWidth = 1;
+			ctx.beginPath();
+			ctx.arc(
+				x0 + pp.x * k,
+				y0 + pp.y * k,
+				pr.maxRange >= 900 ? 4.2 : 2.4,
+				0,
+				Math.PI * 2,
+			);
+			ctx.fill();
+			if (pr.maxRange >= 900) {
+				ctx.stroke();
+			}
+		}
+		if (
+			aim.active &&
+			!aim.cancelled &&
+			aim.range >= 650 &&
+			player.deadTimer <= 0
+		) {
+			const pc = toClientCoords(
+				this.smoothPos.get(player.id) ?? player.pos,
+				viewerTeam,
+			);
+			const sx = x0 + pc.x * k;
+			const sy = y0 + pc.y * k;
+			const ex = sx + aim.dir.x * aim.range * k;
+			const ey = sy + aim.dir.y * aim.range * k;
+			ctx.strokeStyle = "rgba(102, 217, 239, 0.42)";
+			ctx.lineWidth = 1.2;
+			ctx.beginPath();
+			ctx.arc(sx, sy, aim.range * k, 0, Math.PI * 2);
+			ctx.stroke();
+			ctx.strokeStyle = "rgba(102, 217, 239, 0.95)";
+			ctx.lineWidth = 2.4;
+			ctx.beginPath();
+			ctx.moveTo(sx, sy);
+			ctx.lineTo(ex, ey);
+			ctx.stroke();
+		}
+		ctx.restore();
 		for (const sig of signals) {
 			const p = toClientCoords(sig.pos, viewerTeam);
 			ctx.strokeStyle =

@@ -31,3 +31,7 @@ Run from repository root:
 - Never commit secrets, personal tokens, or external backend credentials; the project ships as 100% static client code.
 - Authorized autonomous deploy: after all verification checks pass and a local commit is created on `main`, pushing to `origin main` (`GCM_INTERACTIVE=never`, `GIT_TERMINAL_PROMPT=0`) is permitted for this repository.
 - Live networking verification: unit tests of binary codecs do not substitute for end-to-end WebRTC checks. Every P2P room or sync fix must be verified across two live browser tabs or real devices before declaring networking complete.
+- Run `npm` and `biome` strictly with `cwd = projects/aether-rift` (never via `--prefix` from a parent multi-repo workspace containing another `biome.json`).
+- Simulation/render boundary: call input `consume()` strictly inside the fixed-step `SIM_TICK_DT` loop and persist render preview state (`lastTickCmd` / `peekAim`) outside `frame()` to avoid dropped clicks or 60 Hz flicker.
+- Map coordinates SSOT: never hardcode map coordinates outside `src/core/map.ts`; derive center, river bounds, and pit positions from `MAP_SIZE` and `JUNGLE_ANCHORS`.
+- Keep `README.md` controls section synchronized whenever hotkeys or mobile gestures change.

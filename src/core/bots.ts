@@ -2,7 +2,14 @@ import { getChampionSpec } from "./champions";
 import { computeItemAdvice, type EnemySummary } from "./item-advisor";
 import { getItemSpec } from "./items";
 import { damageMonster, hitPlant, type WorldState } from "./jungle";
-import { dist, FOUNTAINS, LANE_WAYPOINTS, MAP_BUSHES, normalize } from "./map";
+import {
+	dist,
+	FOUNTAINS,
+	LANE_WAYPOINTS,
+	MAP_BUSHES,
+	MAP_SIZE,
+	normalize,
+} from "./map";
 import type { NavGrid } from "./navgrid";
 import { emitSignal, getActiveTeamSignals, type TeamSignalBus } from "./pings";
 import type {
@@ -180,7 +187,7 @@ function pickWaveFrontAnchor(bot: ChampionState, state: GameState): Vec2 {
 	const enemyNexus = state.towers.find(
 		(t) => t.team === enemyTeam && t.tier === 4,
 	);
-	const enemyGoal = enemyNexus?.pos ?? { x: 2000, y: 2000 };
+	const enemyGoal = enemyNexus?.pos ?? { x: MAP_SIZE * 0.5, y: MAP_SIZE * 0.5 };
 
 	// Follow the furthest living allied minion on this lane
 	let leadMinionPos: Vec2 | null = null;

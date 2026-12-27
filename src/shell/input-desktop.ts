@@ -307,35 +307,7 @@ export class DesktopInputController {
 		this.pendingSummonRam = false;
 		this.pendingLevelUp = null;
 
-		let aimPreview: AimPreview = {
-			active: false,
-			dir: { x: 0, y: 0 },
-			range: 0,
-			radius: 0,
-			cancelled: false,
-		};
-		if (
-			this.heldCastSlot &&
-			player.abilityLevels[this.heldCastSlot] > 0 &&
-			player.abilityCooldowns[this.heldCastSlot] <= 0.05 &&
-			player.mana >=
-				getChampionSpec(player.specId).abilities[this.heldCastSlot].manaCost
-		) {
-			const ab = getChampionSpec(player.specId).abilities[this.heldCastSlot];
-			aimPreview = {
-				active: true,
-				dir: toWorldDir(dir, player.team),
-				range: ab.range || 160,
-				radius: ab.radius ?? 80,
-				cancelled: false,
-				shape:
-					ab.kind === "aoe_zone"
-						? "circle"
-						: ab.kind === "cone_cleave"
-							? "cone"
-							: "line",
-			};
-		}
+		const aimPreview = this.peekAim(player);
 
 		return {
 			moveTarget,
