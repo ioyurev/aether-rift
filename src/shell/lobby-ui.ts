@@ -3,6 +3,14 @@ import { TrysteroRoomConnector } from "./p2p-trystero";
 
 interface LobbyCallbacks {
 	readonly onConnected: (link: P2pLink) => void;
+	readonly onEnterRoom?: (
+		code: string,
+		link: P2pLink,
+		trystero: TrysteroRoomConnector,
+	) => void;
+	readonly onRoomMessage?: (peerId: string, json: string) => void;
+	readonly onPeerJoined?: (peerId: string) => void;
+	readonly onPeerLeft?: (peerId: string) => void;
 	readonly onMessage: (buf: ArrayBuffer) => void;
 	readonly onClosed: (reason: string) => void;
 	readonly onRtt?: (ms: number) => void;
@@ -54,7 +62,16 @@ export class P2pLobbyPanel {
 		joinRoomBtn.className = "btn btn-sm";
 		joinRoomBtn.textContent = "Войти по коду";
 
-		roomRow.append(roomInput, createRoomBtn, joinRoomBtn);
+		const autoHostWrap = document.createElement("label");
+		autoHostWrap.className = "audio-toggle";
+		const autoHostCheck = document.createElement("input");
+		autoHostCheck.type = "checkbox";
+		autoHostCheck.checked = false;
+		const autoHostText = document.createElement("span");
+		autoHostText.textContent = "Автовыбор хоста";
+		autoHostWrap.append(autoHostCheck, autoHostText);
+
+		roomRow.append(roomInput, createRoomBtn, joinRoomBtn, autoHostWrap);
 
 		const manualDetails = document.createElement("details");
 		manualDetails.className = "manual-sdp";
@@ -179,9 +196,28 @@ export class P2pLobbyPanel {
 			roomInput.value = code;
 			const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
 			void navigator.clipboard?.writeText(inviteUrl);
-			this.statusEl.textContent = `Комната ${code} создана (ссылка скопирована). Хост выберется автоматически...`;
+			const auto = autoHostCheck.checked;
+			this.statusEl.textContent = auto
+				? `Комната ${code} создана (ссылка скопирована). Включён автовыбор хоста...`
+				: `Комната ${code} создана (вы хост, ссылка скопирована). Ожидание участников...`;
 			void this.trystero
-				.connect(code, { ...handlers, onRtt: callbacks.onRtt })
+				.connect(code, "host", auto, {
+					...handlers,
+					onOpen: (link) => {
+						if (callbacks.onEnterRoom) {
+							callbacks.onEnterRoom(code, link, this.trystero);
+						} else {
+							handlers.onOpen(link);
+						}
+					},
+					onRtt: callbacks.onRtt,
+					onRoomMessage: callbacks.onRoomMessage,
+					onPeerJoined: callbacks.onPeerJoined,
+					onPeerLeft: callbacks.onPeerLeft,
+					onError: (msg) => {
+						this.statusEl.textContent = `Ошибка сети: ${msg}`;
+					},
+				})
 				.catch((err: unknown) => {
 					this.statusEl.textContent = `Ошибка комнаты: ${err instanceof Error ? err.message : String(err)}`;
 				});
@@ -193,9 +229,28 @@ export class P2pLobbyPanel {
 				this.statusEl.textContent = "Введите код комнаты от друга.";
 				return;
 			}
-			this.statusEl.textContent = `Подключение к ${code}, измерение задержки и автовыбор хоста...`;
+			const auto = autoHostCheck.checked;
+			this.statusEl.textContent = auto
+				? `Вход в ${code} (автовыбор хоста)...`
+				: `Вход в комнату ${code}...`;
 			void this.trystero
-				.connect(code, { ...handlers, onRtt: callbacks.onRtt })
+				.connect(code, "client", auto, {
+					...handlers,
+					onOpen: (link) => {
+						if (callbacks.onEnterRoom) {
+							callbacks.onEnterRoom(code, link, this.trystero);
+						} else {
+							handlers.onOpen(link);
+						}
+					},
+					onRtt: callbacks.onRtt,
+					onRoomMessage: callbacks.onRoomMessage,
+					onPeerJoined: callbacks.onPeerJoined,
+					onPeerLeft: callbacks.onPeerLeft,
+					onError: (msg) => {
+						this.statusEl.textContent = `Ошибка сети: ${msg}`;
+					},
+				})
 				.catch((err: unknown) => {
 					this.statusEl.textContent = `Ошибка входа: ${err instanceof Error ? err.message : String(err)}`;
 				});

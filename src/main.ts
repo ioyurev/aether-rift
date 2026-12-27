@@ -31,6 +31,18 @@ import {
 	getTeamChat,
 	tickSignals,
 } from "./core/pings";
+import {
+	allPlayersReady,
+	appendRoomChat,
+	assignPeerToFreeSlot,
+	buildMatchParticipantsFromRoom,
+	createRoomState,
+	movePeerToSlot,
+	type RoomState,
+	removePeerFromRoom,
+	setPeerReady,
+	shuffleRoomTeams,
+} from "./core/room-protocol";
 import { CHAMPION_DEFAULT_KEYSTONE, type KeystoneId } from "./core/runes";
 import {
 	createMatchState,
@@ -54,7 +66,9 @@ import { DesktopInputController } from "./shell/input-desktop";
 import { MobileInputController } from "./shell/input-mobile";
 import { P2pLobbyPanel } from "./shell/lobby-ui";
 import type { P2pLink } from "./shell/p2p-manual";
+import type { TrysteroRoomConnector } from "./shell/p2p-trystero";
 import { ArenaRenderer } from "./shell/renderer";
+import { RoomWaitingPanel } from "./shell/room-ui";
 import { createSettingsPanel, loadGameplaySettings } from "./shell/settings-ui";
 import { ShopOverlay } from "./shell/shop-ui";
 
@@ -174,9 +188,272 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	let netCloseReason: string | null = null;
 	let netRttMs: number | null = null;
 	let activeLink: P2pLink | null = null;
+	let activeTrystero: TrysteroRoomConnector | null = null;
+	let roomState: RoomState | null = null;
+	let countdownTimer: number | null = null;
+	let myPeerId = "local";
+	let playerNick = "Игрок";
+	try {
+		playerNick =
+			window.localStorage.getItem("aether_rift_nick_v1") ||
+			`Боец_${Math.floor(Math.random() * 90 + 10)}`;
+	} catch {
+		// ignore storage errors
+	}
 	let onClientSnapshot: ((buf: ArrayBuffer) => void) | null = null;
 
+	const broadcastRoom = (): void => {
+		if (roomState && activeLink?.role === "host" && activeTrystero) {
+			activeTrystero.sendRoomJson(
+				JSON.stringify({ kind: "state", room: roomState }),
+			);
+		}
+	};
+
+	const launchRoomMatch = (): void => {
+		if (!roomState || !activeLink) {
+			return;
+		}
+		if (countdownTimer !== null) {
+			window.clearInterval(countdownTimer);
+			countdownTimer = null;
+		}
+		roomState.started = true;
+		roomPanel.root.hidden = true;
+		cancelAnimationFrame(bgRaf);
+		const participants = buildMatchParticipantsFromRoom(roomState);
+		const mySlot =
+			roomState.slots.find((s) => s.peerId === myPeerId) ?? roomState.slots[0];
+		const remoteSlot =
+			roomState.slots.find((s) => s.peerId !== null && s.peerId !== myPeerId) ??
+			null;
+		if (!mySlot) {
+			return;
+		}
+		startMatch(
+			root,
+			strings,
+			mySlot.specId,
+			mySlot.team,
+			mySlot.keystone,
+			mySlot.spell2,
+			{
+				link: activeLink,
+				getRemoteInput: () => {
+					const pkt = remoteInput;
+					remoteInput = null;
+					return pkt;
+				},
+				setSnapshotListener: (cb) => {
+					onClientSnapshot = cb;
+				},
+				getCloseReason: () => netCloseReason,
+				getRttMs: () => netRttMs,
+				canonicalParticipants: participants,
+				localSlotId: mySlot.slotId,
+				remoteSlotId: remoteSlot?.slotId ?? null,
+			},
+		);
+	};
+
+	const checkAutoCountdown = (): void => {
+		if (!roomState || activeLink?.role !== "host" || roomState.started) {
+			return;
+		}
+		if (allPlayersReady(roomState)) {
+			if (countdownTimer === null) {
+				roomState.countdownSec = 3;
+				countdownTimer = window.setInterval(() => {
+					if (!roomState || !allPlayersReady(roomState)) {
+						if (countdownTimer !== null) {
+							window.clearInterval(countdownTimer);
+							countdownTimer = null;
+						}
+						if (roomState) {
+							roomState.countdownSec = null;
+							broadcastRoom();
+							roomPanel.render(roomState, myPeerId, {
+								onPickSlot: sendPickSlot,
+							});
+						}
+						return;
+					}
+					roomState.countdownSec = Math.max(
+						0,
+						(roomState.countdownSec ?? 1) - 1,
+					);
+					if (roomState.countdownSec <= 0) {
+						broadcastRoom();
+						launchRoomMatch();
+					} else {
+						broadcastRoom();
+						roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+					}
+				}, 1000);
+			}
+		} else if (countdownTimer !== null) {
+			window.clearInterval(countdownTimer);
+			countdownTimer = null;
+			roomState.countdownSec = null;
+		}
+	};
+
+	const sendRoomAction = (payload: Record<string, unknown>): void => {
+		if (!activeTrystero || !roomState) {
+			return;
+		}
+		if (activeLink?.role === "host") {
+			handleHostRoomAction(myPeerId, payload);
+		} else {
+			activeTrystero.sendRoomJson(
+				JSON.stringify(payload),
+				roomState.hostPeerId,
+			);
+		}
+	};
+
+	const sendPickSlot = (slotId: string): void =>
+		sendRoomAction({ kind: "move", slotId });
+
+	const handleHostRoomAction = (
+		fromPeer: string,
+		msg: Record<string, unknown>,
+	): void => {
+		if (!roomState) {
+			return;
+		}
+		const kind = msg.kind;
+		if (kind === "join") {
+			assignPeerToFreeSlot(
+				roomState,
+				fromPeer,
+				String(msg.nick ?? "Игрок"),
+				String(msg.specId ?? "thorn"),
+				(msg.keystone as KeystoneId) ?? "sustained",
+				(msg.spell2 as SummonerSpellId) ?? "heal",
+			);
+		} else if (kind === "move") {
+			movePeerToSlot(roomState, fromPeer, String(msg.slotId ?? ""));
+		} else if (kind === "ready") {
+			setPeerReady(roomState, fromPeer, Boolean(msg.ready));
+		} else if (kind === "shuffle" && fromPeer === roomState.hostPeerId) {
+			shuffleRoomTeams(roomState);
+		} else if (kind === "chat") {
+			const slot = roomState.slots.find((s) => s.peerId === fromPeer);
+			appendRoomChat(
+				roomState,
+				slot?.nickname ?? "Игрок",
+				String(msg.text ?? ""),
+			);
+		} else if (kind === "start" && fromPeer === roomState.hostPeerId) {
+			broadcastRoom();
+			launchRoomMatch();
+			return;
+		}
+		checkAutoCountdown();
+		broadcastRoom();
+		roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+	};
+
+	const roomPanel = new RoomWaitingPanel(playerNick, {
+		onPickSlot: sendPickSlot,
+		onToggleReady: () => {
+			const me = roomState?.slots.find((s) => s.peerId === myPeerId);
+			sendRoomAction({ kind: "ready", ready: !me?.ready });
+		},
+		onShuffle: () => sendRoomAction({ kind: "shuffle" }),
+		onStartNow: () => sendRoomAction({ kind: "start" }),
+		onSendChat: (text) => sendRoomAction({ kind: "chat", text }),
+		onChangeNick: (nick) => {
+			playerNick = nick.trim().slice(0, 18) || "Игрок";
+			try {
+				window.localStorage.setItem("aether_rift_nick_v1", playerNick);
+			} catch {
+				// ignore storage errors
+			}
+			sendRoomAction({
+				kind: "join",
+				nick: playerNick,
+				specId: selectedSpec,
+				keystone: selectedKeystone,
+				spell2: selectedSpell2,
+			});
+		},
+		onPickChampion: () => champOverlay.open(),
+		onLeave: () => {
+			void activeTrystero?.leave();
+			activeTrystero = null;
+			activeLink = null;
+			roomState = null;
+			roomPanel.root.hidden = true;
+		},
+	});
+
 	const lobby = new P2pLobbyPanel({
+		onEnterRoom: (code, link, trystero) => {
+			p2pModal.hidden = true;
+			activeLink = link;
+			activeTrystero = trystero;
+			netCloseReason = null;
+			netRttMs = 0;
+			myPeerId = trystero.getSelfId();
+			if (link.role === "host") {
+				roomState = createRoomState(code, myPeerId, false);
+				assignPeerToFreeSlot(
+					roomState,
+					myPeerId,
+					playerNick,
+					selectedSpec,
+					selectedKeystone,
+					selectedSpell2,
+				);
+				broadcastRoom();
+				roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+			} else {
+				roomState = createRoomState(code, "pending", false);
+				trystero.sendRoomJson(
+					JSON.stringify({
+						kind: "join",
+						nick: playerNick,
+						specId: selectedSpec,
+						keystone: selectedKeystone,
+						spell2: selectedSpell2,
+					}),
+				);
+				roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+			}
+		},
+		onRoomMessage: (fromPeer, json) => {
+			try {
+				const msg = JSON.parse(json) as Record<string, unknown>;
+				if (msg.kind === "state" && msg.room && activeLink?.role === "client") {
+					const incoming = msg.room as RoomState;
+					const wasStarted = roomState?.started ?? false;
+					roomState = incoming;
+					if (incoming.started && !wasStarted) {
+						launchRoomMatch();
+					} else {
+						roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+					}
+				} else if (activeLink?.role === "host") {
+					handleHostRoomAction(fromPeer, msg);
+				}
+			} catch {
+				// ignore malformed room json
+			}
+		},
+		onPeerJoined: () => {
+			if (activeLink?.role === "host" && roomState) {
+				broadcastRoom();
+			}
+		},
+		onPeerLeft: (peerId) => {
+			if (activeLink?.role === "host" && roomState && !roomState.started) {
+				removePeerFromRoom(roomState, peerId);
+				broadcastRoom();
+				roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+			}
+		},
 		onConnected: (link) => {
 			cancelAnimationFrame(bgRaf);
 			activeLink = link;
@@ -329,6 +606,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	hub.append(bgCanvas, vignette, topIcons, hero, actions);
 	root.replaceChildren(
 		hub,
+		roomPanel.root,
 		champOverlay.root,
 		p2pModal,
 		audioModal,
@@ -401,6 +679,11 @@ interface P2pRuntime {
 	) => void;
 	readonly getCloseReason: () => string | null;
 	readonly getRttMs: () => number | null;
+	readonly canonicalParticipants?: ReturnType<
+		typeof buildMatchParticipantsFromRoom
+	>;
+	readonly localSlotId?: string;
+	readonly remoteSlotId?: string | null;
 }
 
 function startMatch(
@@ -430,7 +713,8 @@ function startMatch(
 	const playerRole: (typeof roles)[number] = getChampionSpec(specId).role;
 	const allySpecs = roster.filter((id) => id !== specId);
 	const allyRoles = roles.filter((r) => r !== playerRole);
-	const participants = [
+	const localId = p2p?.localSlotId ?? "player";
+	const participants = p2p?.canonicalParticipants ?? [
 		{
 			id: "player",
 			specId,
@@ -452,10 +736,11 @@ function startMatch(
 		})),
 	];
 	const botIds = new Set(
-		participants.filter((p) => p.id !== "player").map((p) => p.id),
+		participants.filter((p) => p.id !== localId).map((p) => p.id),
 	);
 	const state = createMatchState(participants);
-	const player = state.champions[0];
+	const player =
+		state.champions.find((c) => c.id === localId) ?? state.champions[0];
 	if (!player) {
 		throw new Error("Player champion missing");
 	}
@@ -662,7 +947,8 @@ function startMatch(
 	const onResize = (): void => renderer.resize();
 	window.addEventListener("resize", onResize);
 
-	const remotePeerChampId = p2p?.link.role === "host" ? "enemy_0" : null;
+	const remotePeerChampId =
+		p2p?.link.role === "host" ? (p2p.remoteSlotId ?? "enemy_0") : null;
 	let netSeq = 0;
 	let netSendAcc = 0;
 	if (p2p?.link.role === "client") {

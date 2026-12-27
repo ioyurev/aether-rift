@@ -1,0 +1,215 @@
+import { getChampionSpec } from "../core/champions";
+import type { RoomState } from "../core/room-protocol";
+import { createChampionEmblem } from "./champion-ui";
+
+interface RoomViewCallbacks {
+	readonly onPickSlot: (slotId: string) => void;
+	readonly onToggleReady: () => void;
+	readonly onShuffle: () => void;
+	readonly onStartNow: () => void;
+	readonly onSendChat: (text: string) => void;
+	readonly onChangeNick: (nick: string) => void;
+	readonly onPickChampion: () => void;
+	readonly onLeave: () => void;
+}
+
+const ROOM_QUICK = [
+	"Готов!",
+	"Меняю героя",
+	"Подождите минуту",
+	"Переходим в одну команду",
+];
+
+export class RoomWaitingPanel {
+	readonly root: HTMLElement;
+	private readonly titleEl: HTMLHeadingElement;
+	private readonly statusEl: HTMLParagraphElement;
+	private readonly teamsEl: HTMLDivElement;
+	private readonly chatLog: HTMLDivElement;
+	private readonly readyBtn: HTMLButtonElement;
+	private readonly shuffleBtn: HTMLButtonElement;
+	private readonly startBtn: HTMLButtonElement;
+	private readonly nickInput: HTMLInputElement;
+
+	constructor(initialNick: string, callbacks: RoomViewCallbacks) {
+		this.root = document.createElement("section");
+		this.root.className = "hub-modal";
+		this.root.hidden = true;
+
+		const card = document.createElement("div");
+		card.className = "hub-modal-card room-modal-card";
+
+		const head = document.createElement("div");
+		head.className = "shop-header";
+		this.titleEl = document.createElement("h2");
+		this.titleEl.style.margin = "0";
+		const leaveBtn = document.createElement("button");
+		leaveBtn.type = "button";
+		leaveBtn.className = "btn btn-sm";
+		leaveBtn.textContent = "Выйти";
+		leaveBtn.addEventListener("click", () => callbacks.onLeave());
+		head.append(this.titleEl, leaveBtn);
+
+		const topBar = document.createElement("div");
+		topBar.className = "picker-row";
+		this.nickInput = document.createElement("input");
+		this.nickInput.type = "text";
+		this.nickInput.className = "room-input";
+		this.nickInput.maxLength = 18;
+		this.nickInput.placeholder = "Ваш никнейм";
+		this.nickInput.value = initialNick;
+		this.nickInput.addEventListener("change", () =>
+			callbacks.onChangeNick(this.nickInput.value),
+		);
+
+		const champBtn = document.createElement("button");
+		champBtn.type = "button";
+		champBtn.className = "btn btn-sm";
+		champBtn.textContent = "Сменить чемпиона";
+		champBtn.addEventListener("click", () => callbacks.onPickChampion());
+
+		this.readyBtn = document.createElement("button");
+		this.readyBtn.type = "button";
+		this.readyBtn.className = "btn btn-sm btn-primary";
+		this.readyBtn.textContent = "Готов";
+		this.readyBtn.addEventListener("click", () => callbacks.onToggleReady());
+
+		this.shuffleBtn = document.createElement("button");
+		this.shuffleBtn.type = "button";
+		this.shuffleBtn.className = "btn btn-sm";
+		this.shuffleBtn.textContent = "Перемешать";
+		this.shuffleBtn.addEventListener("click", () => callbacks.onShuffle());
+
+		this.startBtn = document.createElement("button");
+		this.startBtn.type = "button";
+		this.startBtn.className = "btn btn-sm btn-primary";
+		this.startBtn.textContent = "Старт";
+		this.startBtn.addEventListener("click", () => callbacks.onStartNow());
+
+		topBar.append(
+			this.nickInput,
+			champBtn,
+			this.readyBtn,
+			this.shuffleBtn,
+			this.startBtn,
+		);
+
+		this.statusEl = document.createElement("p");
+		this.statusEl.className = "hint-line";
+
+		this.teamsEl = document.createElement("div");
+		this.teamsEl.className = "room-teams";
+
+		const chatBox = document.createElement("div");
+		chatBox.className = "room-chat";
+		this.chatLog = document.createElement("div");
+		this.chatLog.className = "room-chat-log";
+
+		const quickRow = document.createElement("div");
+		quickRow.className = "picker-row";
+		for (const q of ROOM_QUICK) {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "phrase-btn";
+			b.textContent = q;
+			b.addEventListener("click", () => callbacks.onSendChat(q));
+			quickRow.append(b);
+		}
+
+		const inputRow = document.createElement("div");
+		inputRow.className = "room-chat-form";
+		const chatInput = document.createElement("input");
+		chatInput.type = "text";
+		chatInput.className = "room-input room-chat-input";
+		chatInput.maxLength = 160;
+		chatInput.placeholder = "Сообщение в чат комнаты...";
+		const sendBtn = document.createElement("button");
+		sendBtn.type = "button";
+		sendBtn.className = "btn btn-sm";
+		sendBtn.textContent = "Отправить";
+		const send = (): void => {
+			if (chatInput.value.trim()) {
+				callbacks.onSendChat(chatInput.value);
+				chatInput.value = "";
+			}
+		};
+		sendBtn.addEventListener("click", send);
+		chatInput.addEventListener("keydown", (e) => {
+			if (e.key === "Enter") {
+				e.preventDefault();
+				send();
+			}
+		});
+		inputRow.append(chatInput, sendBtn);
+		chatBox.append(this.chatLog, quickRow, inputRow);
+
+		card.append(head, topBar, this.statusEl, this.teamsEl, chatBox);
+		this.root.append(card);
+	}
+
+	render(
+		room: RoomState,
+		myPeerId: string,
+		callbacks: { readonly onPickSlot: (slotId: string) => void },
+	): void {
+		this.root.hidden = false;
+		const isHost = room.hostPeerId === myPeerId;
+		this.titleEl.textContent = `Комната ${room.code}`;
+		this.shuffleBtn.hidden = !isHost;
+		this.startBtn.hidden = !isHost;
+		const mySlot = room.slots.find((s) => s.peerId === myPeerId);
+		this.readyBtn.textContent = mySlot?.ready ? "Не готов" : "Готов";
+		this.statusEl.textContent =
+			room.countdownSec !== null
+				? `Все готовы! Старт через ${Math.ceil(room.countdownSec)} с...`
+				: isHost
+					? "Вы хост. Распределитесь по командам и нажмите «Готов»."
+					: "Ожидание готовности всех участников...";
+
+		const buildCol = (
+			team: "blue" | "red",
+			heading: string,
+		): HTMLDivElement => {
+			const col = document.createElement("div");
+			col.className = `room-col room-col-${team}`;
+			const h = document.createElement("strong");
+			h.textContent = heading;
+			col.append(h);
+			for (const slot of room.slots.filter((s) => s.team === team)) {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.className =
+					slot.peerId === myPeerId ? "room-slot is-me" : "room-slot";
+				const spec = getChampionSpec(slot.specId);
+				const label = document.createElement("span");
+				const isHuman = slot.peerId !== null;
+				const pingText = isHuman ? `${slot.pingMs} мс` : "Бот";
+				const readyTag = isHuman ? (slot.ready ? " · Готов" : " · Ждёт") : "";
+				label.textContent = `${slot.nickname} · ${spec.name} · ${pingText}${readyTag}`;
+				btn.append(createChampionEmblem(spec, 22), label);
+				btn.disabled = slot.peerId !== null && slot.peerId !== myPeerId;
+				if (!slot.peerId) {
+					btn.addEventListener("click", () =>
+						callbacks.onPickSlot(slot.slotId),
+					);
+				}
+				col.append(btn);
+			}
+			return col;
+		};
+
+		this.teamsEl.replaceChildren(
+			buildCol("blue", "Команда 1 (свободные слоты — боты)"),
+			buildCol("red", "Команда 2 (свободные слоты — боты)"),
+		);
+
+		const chatNodes = room.chat.slice(-12).map((m) => {
+			const row = document.createElement("div");
+			row.className = "room-chat-line";
+			row.textContent = `${m.sender}: ${m.text}`;
+			return row;
+		});
+		this.chatLog.replaceChildren(...chatNodes);
+		this.chatLog.scrollTop = this.chatLog.scrollHeight;
+	}
+}
