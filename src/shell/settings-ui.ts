@@ -102,6 +102,7 @@ export function createSettingsPanel(
 		wrap.className = "audio-toggle";
 		const input = document.createElement("input");
 		input.type = "checkbox";
+		input.name = label;
 		input.checked = checked;
 		input.addEventListener("change", () => {
 			audio.unlock();
@@ -122,6 +123,8 @@ export function createSettingsPanel(
 	const volLabel = document.createElement("span");
 	volLabel.textContent = `Громкость ${Math.round(a.volume * 100)} %`;
 	const slider = document.createElement("input");
+	slider.id = "audio-master-volume";
+	slider.name = "masterVolume";
 	slider.type = "range";
 	slider.min = "0";
 	slider.max = "100";

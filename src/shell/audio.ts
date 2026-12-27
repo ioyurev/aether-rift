@@ -315,14 +315,32 @@ export class GameAudio {
 		osc.stop(start + dur + 0.03);
 	}
 
-	private tone(
+	private spatialGainAndPan(
+		dx: number,
+		dy: number,
+	): { vol: number; pan: number } {
+		const d = Math.hypot(dx, dy);
+		const maxDist = 1400;
+		if (d >= maxDist) {
+			return { vol: 0, pan: 0 };
+		}
+		const vol = Math.max(0, 1 - d / maxDist);
+		const pan = Math.max(-1, Math.min(1, dx / 750));
+		return { vol: vol * vol, pan };
+	}
+
+	private toneAt(
 		freq: number,
 		endFreq: number,
 		dur: number,
 		gainPeak: number,
 		type: OscillatorType,
+		dx: number,
+		dy: number,
 	): void {
+		const ctx = this.ctx;
 		if (
+			!ctx ||
 			!this.sfxGain ||
 			!this.settings.sfxEnabled ||
 			this.settings.muted ||
@@ -330,25 +348,42 @@ export class GameAudio {
 		) {
 			return;
 		}
-		this.noteOnNode(this.sfxGain, freq, endFreq, dur, gainPeak, type);
+		const { vol, pan } = this.spatialGainAndPan(dx, dy);
+		if (vol <= 0.02) {
+			return;
+		}
+		if (typeof ctx.createStereoPanner === "function") {
+			const panner = ctx.createStereoPanner();
+			panner.pan.setValueAtTime(pan, ctx.currentTime);
+			panner.connect(this.sfxGain);
+			this.noteOnNode(panner, freq, endFreq, dur, gainPeak * vol, type);
+			window.setTimeout(
+				() => panner.disconnect(),
+				Math.ceil((dur + 0.1) * 1000),
+			);
+		} else {
+			this.noteOnNode(this.sfxGain, freq, endFreq, dur, gainPeak * vol, type);
+		}
 	}
 
-	playAttack(isMelee: boolean): void {
-		this.tone(
+	playAttack(isMelee: boolean, dx = 0, dy = 0): void {
+		this.toneAt(
 			isMelee ? 190 : 520,
 			isMelee ? 85 : 260,
 			0.08,
-			0.04,
+			0.045,
 			isMelee ? "triangle" : "sine",
+			dx,
+			dy,
 		);
 	}
 
-	playCast(): void {
-		this.tone(360, 680, 0.14, 0.05, "sine");
+	playCast(dx = 0, dy = 0): void {
+		this.toneAt(360, 680, 0.14, 0.055, "sine", dx, dy);
 	}
 
-	playPing(): void {
-		this.tone(760, 980, 0.11, 0.045, "sine");
+	playPing(dx = 0, dy = 0): void {
+		this.toneAt(760, 980, 0.11, 0.05, "sine", dx, dy);
 	}
 
 	playJingle(kind: JingleKind): void {

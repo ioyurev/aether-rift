@@ -889,9 +889,9 @@ body {
 	}
 
 	.combat-arc {
-		right: 2px;
-		bottom: 2px;
-		transform: scale(0.84);
+		right: 4px;
+		bottom: 4px;
+		transform: scale(1);
 		transform-origin: right bottom;
 	}
 

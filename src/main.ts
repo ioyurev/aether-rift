@@ -14,7 +14,7 @@ import {
 	stepWorld,
 	summonVoidRam,
 } from "./core/jungle";
-import { dist, FOUNTAINS, MAP_WALLS } from "./core/map";
+import { dist, FOUNTAINS, MAP_WALLS, toClientCoords } from "./core/map";
 import {
 	buildMatchRecord,
 	computeAggregateStats,
@@ -1241,13 +1241,38 @@ function startMatch(
 		if (p2p && remotePeerChampId && !p2p.getCloseReason()) {
 			peerPings[remotePeerChampId] = rtt;
 		}
-		if (cmd.castSlot || cmd.summonerIndex !== undefined) {
+		const camPos = renderer.getCameraClientPos();
+		if (cmd.castSlot) {
+			const ab = getChampionSpec(player.specId).abilities[cmd.castSlot];
+			if (
+				player.abilityLevels[cmd.castSlot] > 0 &&
+				player.abilityCooldowns[cmd.castSlot] <= 0.05 &&
+				player.mana >= ab.manaCost
+			) {
+				appAudio.unlock();
+				const cp = toClientCoords(player.pos, player.team);
+				appAudio.playCast(cp.x - camPos.x, cp.y - camPos.y);
+				lastCombatTime = state.time;
+			}
+		} else if (
+			cmd.summonerIndex !== undefined &&
+			player.summonerCooldowns[cmd.summonerIndex] <= 0.05
+		) {
 			appAudio.unlock();
-			appAudio.playCast();
+			const cp = toClientCoords(player.pos, player.team);
+			appAudio.playCast(cp.x - camPos.x, cp.y - camPos.y);
 			lastCombatTime = state.time;
 		}
 		if (state.attackFx.length > prevFxCount) {
-			appAudio.playAttack(player.attackRange <= 140);
+			const latest = state.attackFx[state.attackFx.length - 1];
+			if (latest) {
+				const fp = toClientCoords(latest.to, player.team);
+				appAudio.playAttack(
+					latest.kind === "slash",
+					fp.x - camPos.x,
+					fp.y - camPos.y,
+				);
+			}
 			if (cmd.attackPressed) {
 				lastCombatTime = state.time;
 			}

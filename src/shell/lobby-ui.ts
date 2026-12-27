@@ -43,6 +43,8 @@ export class P2pLobbyPanel {
 		const roomRow = document.createElement("div");
 		roomRow.className = "picker-row";
 		const roomInput = document.createElement("input");
+		roomInput.id = "p2p-room-code";
+		roomInput.name = "roomCode";
 		roomInput.type = "text";
 		roomInput.className = "room-input";
 		roomInput.placeholder = "Код комнаты (напр. A7K9PQ)";
@@ -65,6 +67,8 @@ export class P2pLobbyPanel {
 		const autoHostWrap = document.createElement("label");
 		autoHostWrap.className = "audio-toggle";
 		const autoHostCheck = document.createElement("input");
+		autoHostCheck.id = "p2p-auto-host";
+		autoHostCheck.name = "autoHost";
 		autoHostCheck.type = "checkbox";
 		autoHostCheck.checked = false;
 		const autoHostText = document.createElement("span");
@@ -111,12 +115,16 @@ export class P2pLobbyPanel {
 		row.append(hostBtn, answerBtn, applyAnswerBtn, copyBtn);
 
 		this.outBox = document.createElement("textarea");
+		this.outBox.id = "sdp-out-box";
+		this.outBox.name = "sdpOut";
 		this.outBox.className = "sdp-box";
 		this.outBox.rows = 2;
 		this.outBox.readOnly = true;
 		this.outBox.placeholder = "Здесь появится ваш SDP-код для отправки другу";
 
 		this.inBox = document.createElement("textarea");
+		this.inBox.id = "sdp-in-box";
+		this.inBox.name = "sdpIn";
 		this.inBox.className = "sdp-box";
 		this.inBox.rows = 2;
 		this.inBox.placeholder = "Вставьте полученный offer или answer-код";

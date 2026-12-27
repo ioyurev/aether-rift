@@ -163,6 +163,8 @@ export class DesktopHudDock {
 		shopBox.append(this.invGrid, shopActions);
 
 		const chatInput = document.createElement("input");
+		chatInput.id = "pc-chat-input";
+		chatInput.name = "pcChat";
 		chatInput.type = "text";
 		chatInput.className = "pc-chat-input";
 		chatInput.maxLength = 140;

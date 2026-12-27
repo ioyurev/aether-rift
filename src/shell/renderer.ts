@@ -150,6 +150,10 @@ export class ArenaRenderer {
 		this.minimapPeek = null;
 	}
 
+	getCameraClientPos(): Vec2 {
+		return this.camClient;
+	}
+
 	spawnClickMarker(worldPos: Vec2): void {
 		this.clickMarkers.push({
 			worldPos: { x: worldPos.x, y: worldPos.y },

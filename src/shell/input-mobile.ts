@@ -283,10 +283,11 @@ export class MobileInputController {
 			if (btn && cd) {
 				const rem = player.abilityCooldowns[slot];
 				const unlocked = player.abilityLevels[slot] > 0;
+				const onCd = rem > 0.05;
 				const lowMana = player.mana < ab.manaCost;
-				btn.disabled = !unlocked;
+				btn.disabled = !unlocked || onCd || lowMana;
 				btn.classList.toggle("is-locked", !unlocked);
-				btn.classList.toggle("is-low-mana", unlocked && lowMana);
+				btn.classList.toggle("is-low-mana", unlocked && (lowMana || onCd));
 				cd.hidden = rem <= 0.05;
 				if (!cd.hidden) {
 					cd.textContent = String(Math.ceil(rem));

@@ -80,9 +80,24 @@ export class DesktopInputController {
 				this.pendingMove = { ...this.cursorScreen };
 			}
 		});
+		const codeToSlot = (code: string): AbilitySlot | null => {
+			switch (code) {
+				case "KeyQ":
+					return "q";
+				case "KeyW":
+					return "w";
+				case "KeyE":
+					return "e";
+				case "KeyR":
+					return "r";
+				default:
+					return null;
+			}
+		};
+
 		window.addEventListener("keyup", (e) => {
-			const k = e.key.toLowerCase();
-			if (this.heldCastSlot && k === this.heldCastSlot) {
+			const slot = codeToSlot(e.code);
+			if (this.heldCastSlot && slot === this.heldCastSlot) {
 				this.pendingCast = this.heldCastSlot;
 				this.heldCastSlot = null;
 			}
@@ -101,35 +116,36 @@ export class DesktopInputController {
 			if (tag === "INPUT" || tag === "TEXTAREA") {
 				return;
 			}
-			const k = e.key.toLowerCase();
-			if (k === "tab") {
+			const code = e.code;
+			const slot = codeToSlot(code);
+			if (code === "Tab") {
 				e.preventDefault();
 				this.onToggleTab();
-			} else if (k === "p") {
+			} else if (code === "KeyP") {
 				e.preventDefault();
 				this.onToggleShop();
-			} else if (k === "a") {
+			} else if (code === "KeyA") {
 				this.attackMoveMode = true;
 				this.autoAttackLatched = true;
-			} else if (k === "s") {
+			} else if (code === "KeyS") {
 				this.pendingStop = true;
 				this.autoAttackLatched = false;
 				this.rightHeld = false;
 				this.pendingMove = null;
-			} else if (k === " ") {
+			} else if (code === "Space") {
 				e.preventDefault();
 				this.renderer.clearMinimapPeek();
-			} else if (k === "q" || k === "w" || k === "e" || k === "r") {
+			} else if (slot) {
 				if (e.ctrlKey || e.shiftKey) {
-					this.pendingLevelUp = k;
+					this.pendingLevelUp = slot;
 				} else {
-					this.heldCastSlot = k;
+					this.heldCastSlot = slot;
 				}
-			} else if (k === "d") {
+			} else if (code === "KeyD") {
 				this.pendingSummoner = 0;
-			} else if (k === "f") {
+			} else if (code === "KeyF") {
 				this.pendingSummoner = 1;
-			} else if (k === "b") {
+			} else if (code === "KeyB") {
 				this.autoAttackLatched = false;
 				this.pendingRecall = true;
 			}
@@ -163,7 +179,14 @@ export class DesktopInputController {
 		});
 
 		const stopNow = this.pendingStop;
-		const castSlot = this.pendingCast ?? undefined;
+		const rawCast = this.pendingCast;
+		const castSlot =
+			rawCast &&
+			player.abilityLevels[rawCast] > 0 &&
+			player.abilityCooldowns[rawCast] <= 0.05 &&
+			player.mana >= getChampionSpec(player.specId).abilities[rawCast].manaCost
+				? rawCast
+				: undefined;
 		const summonerIndex = this.pendingSummoner ?? undefined;
 		const recall = this.pendingRecall;
 		const levelUpSlot = this.pendingLevelUp ?? undefined;
@@ -182,7 +205,13 @@ export class DesktopInputController {
 			radius: 0,
 			cancelled: false,
 		};
-		if (this.heldCastSlot && player.abilityLevels[this.heldCastSlot] > 0) {
+		if (
+			this.heldCastSlot &&
+			player.abilityLevels[this.heldCastSlot] > 0 &&
+			player.abilityCooldowns[this.heldCastSlot] <= 0.05 &&
+			player.mana >=
+				getChampionSpec(player.specId).abilities[this.heldCastSlot].manaCost
+		) {
 			const ab = getChampionSpec(player.specId).abilities[this.heldCastSlot];
 			aimPreview = {
 				active: true,

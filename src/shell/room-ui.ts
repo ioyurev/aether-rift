@@ -53,6 +53,8 @@ export class RoomWaitingPanel {
 		const topBar = document.createElement("div");
 		topBar.className = "picker-row";
 		this.nickInput = document.createElement("input");
+		this.nickInput.id = "room-nick-input";
+		this.nickInput.name = "nickname";
 		this.nickInput.type = "text";
 		this.nickInput.className = "room-input";
 		this.nickInput.maxLength = 18;
@@ -119,6 +121,8 @@ export class RoomWaitingPanel {
 		const inputRow = document.createElement("div");
 		inputRow.className = "room-chat-form";
 		const chatInput = document.createElement("input");
+		chatInput.id = "room-chat-input";
+		chatInput.name = "roomChat";
 		chatInput.type = "text";
 		chatInput.className = "room-input room-chat-input";
 		chatInput.maxLength = 160;
