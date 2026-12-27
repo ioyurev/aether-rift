@@ -1488,6 +1488,7 @@ function startMatch(
 
 	const remotePeers: readonly RemotePeerBinding[] =
 		p2p?.link.role === "host" ? p2p.remotePeers : [];
+	const syncedOwnedItems: Record<string, string[]> = {};
 	let netSeq = 0;
 	let netSendAcc = 0;
 	const lastRemoteInputs = new Map<string, ClientInputPacket>();
@@ -1497,7 +1498,11 @@ function startMatch(
 		p2p.setSnapshotListener((buf) => {
 			try {
 				const snap = decodeSnapshot(buf);
-				applySnapshotToState(state, world, snap);
+				applySnapshotToState(state, world, snap, vision, syncedOwnedItems);
+				const mySynced = syncedOwnedItems[player.id];
+				if (mySynced) {
+					ownedIds.splice(0, ownedIds.length, ...mySynced);
+				}
 			} catch {
 				// ignore malformed snapshot
 			}
@@ -1735,13 +1740,24 @@ function startMatch(
 				netSendAcc = 0;
 				let blueSnap: ArrayBuffer | null = null;
 				let redSnap: ArrayBuffer | null = null;
+				const ownedSnapshotMap: Record<string, readonly string[]> = {
+					...botMemory.ownedItems,
+					...syncedOwnedItems,
+					[player.id]: ownedIds,
+				};
 				for (const rp of remotePeers) {
 					if (p2p.isPeerDisconnected(rp.peerId)) {
 						continue;
 					}
 					if (rp.team === "blue") {
 						if (!blueSnap) {
-							blueSnap = encodeSnapshotForTeam(state, world, vision, "blue");
+							blueSnap = encodeSnapshotForTeam(
+								state,
+								world,
+								vision,
+								"blue",
+								ownedSnapshotMap,
+							);
 						}
 						p2p.link.send(
 							blueSnap,
@@ -1749,7 +1765,13 @@ function startMatch(
 						);
 					} else {
 						if (!redSnap) {
-							redSnap = encodeSnapshotForTeam(state, world, vision, "red");
+							redSnap = encodeSnapshotForTeam(
+								state,
+								world,
+								vision,
+								"red",
+								ownedSnapshotMap,
+							);
 						}
 						p2p.link.send(
 							redSnap,
@@ -1960,10 +1982,14 @@ function startMatch(
 			nickMap,
 			lastTickCmd.attackTargetId ?? null,
 		);
-		const allOwnedItems: Record<string, readonly string[]> = {
-			...botMemory.ownedItems,
-			[player.id]: ownedIds,
-		};
+		const allOwnedItems: Record<string, readonly string[]> =
+			p2p?.link.role === "client"
+				? { ...syncedOwnedItems }
+				: {
+						...botMemory.ownedItems,
+						...syncedOwnedItems,
+						[player.id]: ownedIds,
+					};
 		applyUiMode();
 		const hasRamCharge = (world.ramCharges[player.id] ?? 0) > 0;
 		hud.update(
