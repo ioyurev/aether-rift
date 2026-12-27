@@ -27,7 +27,10 @@ export function loadSavedRelayUrl(): string {
 			}
 		}
 		const stored = window.localStorage.getItem(RELAY_URL_KEY);
-		if (stored !== null) {
+		if (stored === "off") {
+			return "";
+		}
+		if (stored?.trim()) {
 			return normalizeRelayBaseUrl(stored);
 		}
 		return DEFAULT_RELAY_URL;
@@ -54,24 +57,29 @@ export function saveRelayUrl(url: string): string {
 
 export async function fetchTurnIceServers(
 	relayBaseUrl: string,
-): Promise<RTCIceServer[]> {
+): Promise<{ readonly servers: RTCIceServer[]; readonly error?: string }> {
 	const clean = normalizeRelayBaseUrl(relayBaseUrl);
 	if (!clean) {
-		return [];
+		return { servers: [] };
 	}
 	const ctrl = new AbortController();
-	const timer = window.setTimeout(() => ctrl.abort(), 4000);
+	const timer = window.setTimeout(() => ctrl.abort(), 7500);
 	try {
 		const resp = await fetch(`${clean}/turn-credentials`, {
 			signal: ctrl.signal,
 		});
 		if (!resp.ok) {
-			return [];
+			return { servers: [], error: `HTTP ${resp.status}` };
 		}
 		const data = (await resp.json()) as { iceServers?: RTCIceServer[] };
-		return Array.isArray(data.iceServers) ? data.iceServers : [];
-	} catch {
-		return [];
+		return {
+			servers: Array.isArray(data.iceServers) ? data.iceServers : [],
+		};
+	} catch (err) {
+		return {
+			servers: [],
+			error: err instanceof Error ? err.message : String(err),
+		};
 	} finally {
 		window.clearTimeout(timer);
 	}
@@ -118,11 +126,17 @@ export class WsRoomRelay {
 		this.ws = sock;
 
 		sock.addEventListener("open", () => {
+			if (this.ws !== sock) {
+				return;
+			}
 			this.connected = true;
 			handlers.onOpenState(true);
 		});
 
 		sock.addEventListener("message", (ev) => {
+			if (this.ws !== sock) {
+				return;
+			}
 			if (ev.data instanceof ArrayBuffer) {
 				handlers.onBinary(ev.data);
 				return;
@@ -160,12 +174,18 @@ export class WsRoomRelay {
 		});
 
 		sock.addEventListener("error", () => {
+			if (this.ws !== sock) {
+				return;
+			}
 			if (!this.connected) {
 				handlers.onError?.("Не удалось подключиться к WebSocket-релею");
 			}
 		});
 
 		sock.addEventListener("close", () => {
+			if (this.ws !== sock) {
+				return;
+			}
 			this.connected = false;
 			handlers.onOpenState(false);
 			if (!this.closedManually) {

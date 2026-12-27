@@ -197,6 +197,11 @@ export class RoomWaitingPanel {
 		this.root.append(card);
 	}
 
+	reset(): void {
+		this.lastSlotsSig = "";
+		this.lastChatSig = "";
+	}
+
 	setTransportLabel(mode: "webrtc" | "webrtc-turn" | "ws-relay"): void {
 		this.transportEl.textContent =
 			mode === "ws-relay"
@@ -219,6 +224,7 @@ export class RoomWaitingPanel {
 		this.shuffleBtn.hidden = !isHost;
 		this.startBtn.hidden = !isHost;
 		const mySlot = room.slots.find((s) => s.peerId === myPeerId);
+		this.readyBtn.disabled = !mySlot || room.hostPeerId === "pending";
 		this.readyBtn.textContent = mySlot?.ready ? "Не готов" : "Готов";
 		const warnMsgs: string[] = [];
 		let hardMismatch = false;

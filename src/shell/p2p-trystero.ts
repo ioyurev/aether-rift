@@ -32,6 +32,7 @@ export class TrysteroRoomConnector {
 	private room: Room | null = null;
 	private wsRelay = new WsRoomRelay();
 	private pingTimer: number | null = null;
+	private wsOpenTimer: number | null = null;
 	private sendRoomFn: ((json: string, target?: string) => void) | null = null;
 	private selfId = "";
 	private transportMode: TransportMode = "webrtc";
@@ -80,9 +81,11 @@ export class TrysteroRoomConnector {
 		if (normalized.length < 3) {
 			throw new Error("Код комнаты должен содержать минимум 3 символа");
 		}
-		const turnServers = handlers.relayUrl
+		const turnRes = handlers.relayUrl
 			? await fetchTurnIceServers(handlers.relayUrl)
-			: [];
+			: { servers: [] as RTCIceServer[] };
+		const turnServers = turnRes.servers;
+		const relayFetchErr = turnRes.error;
 		const hasTurn = turnServers.length > 0;
 		this.transportMode = hasTurn ? "webrtc-turn" : "webrtc";
 		handlers.onTransport?.(this.transportMode);
@@ -150,7 +153,10 @@ export class TrysteroRoomConnector {
 				activateWsFallback();
 				return;
 			}
-			handlers.onError?.(err.message);
+			const relayNote = relayFetchErr
+				? ` (релей недоступен: ${relayFetchErr})`
+				: "";
+			handlers.onError?.(`${err.message}${relayNote}`);
 		});
 		const action = room.makeAction<ArrayBuffer>("aether");
 		const roomAction = room.makeAction<string>("room");
@@ -158,10 +164,7 @@ export class TrysteroRoomConnector {
 		const self = await room.getSelf();
 		this.selfId = self.peerId;
 		this.sendRoomFn = (json, target) => {
-			const sendViaWs = target
-				? this.wsRelay.isConnected() && !peers.has(target)
-				: useWsFallback || hasNonWebRtcWsPeer();
-			if (sendViaWs) {
+			if (this.wsRelay.isConnected()) {
 				this.wsRelay.sendRoomJson(json, target);
 			}
 			if (peers.size > 0 && (!target || peers.has(target))) {
@@ -301,8 +304,11 @@ export class TrysteroRoomConnector {
 
 		room.onPeerLeave((ctx) => {
 			peers.delete(ctx.peerId);
-			handlers.onPeerLeft?.(ctx.peerId);
-			if (peers.size === 0) {
+			syncTransportMode();
+			if (!this.wsRelay.getPeers().has(ctx.peerId)) {
+				handlers.onPeerLeft?.(ctx.peerId);
+			}
+			if (peers.size === 0 && this.wsRelay.getPeers().size === 0) {
 				handlers.onClose(
 					electedRole === "host"
 						? "Клиент вышел — его место занял бот"
@@ -322,11 +328,15 @@ export class TrysteroRoomConnector {
 				},
 				onPeerLeave: (peerId) => {
 					syncTransportMode();
-					if (peers.size === 0) {
+					if (!peers.has(peerId)) {
 						handlers.onPeerLeft?.(peerId);
 					}
 				},
 				onRoomMessage: (fromPeer, json) => {
+					if (!opened && !autoElectHost) {
+						activateWsFallback();
+						openLink(requestedRole);
+					}
 					handlers.onRoomMessage?.(fromPeer, json);
 				},
 				onBinary: (buf) => {
@@ -336,12 +346,23 @@ export class TrysteroRoomConnector {
 				},
 				onOpenState: (ok) => {
 					if (ok && requestedRole === "client" && !autoElectHost) {
-						window.setTimeout(() => {
-							if (peers.size === 0 && this.wsRelay.isConnected()) {
+						if (this.wsOpenTimer !== null) {
+							window.clearTimeout(this.wsOpenTimer);
+						}
+						this.wsOpenTimer = window.setTimeout(() => {
+							this.wsOpenTimer = null;
+							if (!opened && peers.size === 0 && this.wsRelay.isConnected()) {
 								activateWsFallback();
 								openLink("client");
 							}
-						}, 3500);
+						}, 2500);
+					}
+				},
+				onError: (reason) => {
+					if (!opened && peers.size === 0) {
+						handlers.onError?.(
+							relayFetchErr ? `${reason} (${relayFetchErr})` : reason,
+						);
 					}
 				},
 			});
@@ -357,6 +378,10 @@ export class TrysteroRoomConnector {
 		if (this.pingTimer !== null) {
 			window.clearInterval(this.pingTimer);
 			this.pingTimer = null;
+		}
+		if (this.wsOpenTimer !== null) {
+			window.clearTimeout(this.wsOpenTimer);
+			this.wsOpenTimer = null;
 		}
 		this.wsRelay.close();
 		if (this.room) {

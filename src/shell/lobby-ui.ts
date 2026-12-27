@@ -110,11 +110,13 @@ export class P2pLobbyPanel {
 				return;
 			}
 			this.statusEl.textContent = "Проверка релея...";
-			void fetchTurnIceServers(clean).then((servers) => {
+			void fetchTurnIceServers(clean).then(({ servers, error }) => {
 				this.statusEl.textContent =
 					servers.length > 0
 						? `Релей готов: получено ${servers.length} TURN/STUN-серверов.`
-						: "Worker доступен для WS-релея (TURN-секреты не настроены).";
+						: error
+							? `Релей недоступен (${error}). Проверьте сеть/VPN.`
+							: "Worker доступен для WS-релея (TURN-секреты не настроены).";
 			});
 		});
 		relayRow.append(relayInput, relayTestBtn);
@@ -237,9 +239,14 @@ export class P2pLobbyPanel {
 			if (!this.outBox.value) {
 				return;
 			}
-			void navigator.clipboard?.writeText(this.outBox.value).then(() => {
-				this.statusEl.textContent = "Код скопирован в буфер обмена.";
-			});
+			void navigator.clipboard
+				?.writeText(this.outBox.value)
+				.then(() => {
+					this.statusEl.textContent = "Код скопирован в буфер обмена.";
+				})
+				.catch(() => {
+					// ignore unfocused clipboard write rejection
+				});
 		});
 
 		createRoomBtn.addEventListener("click", () => {
@@ -251,7 +258,9 @@ export class P2pLobbyPanel {
 					? `&relay=${encodeURIComponent(relayUrl)}`
 					: "";
 			const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${code}${relayParam}`;
-			void navigator.clipboard?.writeText(inviteUrl);
+			void navigator.clipboard?.writeText(inviteUrl).catch(() => {
+				// ignore unfocused clipboard write rejection
+			});
 			const auto = autoHostCheck.checked;
 			this.statusEl.textContent = auto
 				? `Комната ${code} создана (ссылка скопирована). Включён автовыбор хоста...`

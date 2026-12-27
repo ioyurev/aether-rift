@@ -530,6 +530,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			activeTrystero = null;
 			activeLink = null;
 			roomState = null;
+			roomPanel.reset();
 			roomPanel.root.hidden = true;
 		},
 	});
@@ -592,6 +593,17 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 						roomState.started ||
 						activeLink?.role !== "client"
 					) {
+						return;
+					}
+					const mySlot = roomState.slots.find((s) => s.peerId === myPeerId);
+					const wantedSpec = selectedSpec ?? "thorn";
+					const needsSync =
+						!mySlot ||
+						mySlot.specId !== wantedSpec ||
+						mySlot.nickname !== playerNick ||
+						mySlot.keystone !== selectedKeystone ||
+						mySlot.spell2 !== selectedSpell2;
+					if (!needsSync) {
 						return;
 					}
 					const hostTarget =
