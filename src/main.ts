@@ -89,7 +89,7 @@ import {
 import { CHAMPION_LORE, MONSTER_LORE, WORLD_MYTH } from "./i18n/lore";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { GameAudio } from "./shell/audio";
-import { ChampionOverlay, createChampionEmblem } from "./shell/champion-ui";
+import { ChampionOverlay } from "./shell/champion-ui";
 import { MatchHud } from "./shell/hud";
 import { DesktopHudDock } from "./shell/hud-desktop";
 import { createIcon } from "./shell/icons";
@@ -108,6 +108,7 @@ import {
 	resolveIsDesktopUi,
 } from "./shell/settings-ui";
 import { ShopOverlay } from "./shell/shop-ui";
+import { SoloLobbyPanel } from "./shell/solo-lobby-ui";
 import { installTooltipManager } from "./shell/tooltip";
 
 declare const __BUILD_HASH__: string | undefined;
@@ -599,48 +600,12 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		p2pModal.hidden = false;
 	}
 
-	const showcaseRow = createElement("div", "hub-showcase");
-	const prevHeroBtn = createElement("button", "hub-nav-arrow", "‹");
-	prevHeroBtn.type = "button";
-	prevHeroBtn.setAttribute("aria-label", "Предыдущий чемпион");
-	const nextHeroBtn = createElement("button", "hub-nav-arrow", "›");
-	nextHeroBtn.type = "button";
-	nextHeroBtn.setAttribute("aria-label", "Следующий чемпион");
-
-	const emblemBtn = createElement("button", "hub-emblem-btn");
-	emblemBtn.type = "button";
 	const playBtn = createElement(
 		"button",
 		"btn btn-primary hub-play-btn",
-		"Играть",
+		"Одиночная игра",
 	);
 	playBtn.type = "button";
-
-	const syncEmblem = (): void => {
-		if (!selectedSpec) {
-			const meta = createElement("div", "hub-emblem-meta");
-			meta.append(
-				createElement("strong", undefined, "Выберите чемпиона"),
-				createElement("span", undefined, "Нажмите, чтобы открыть список ›"),
-			);
-			emblemBtn.replaceChildren(createIcon("r", 34), meta);
-			playBtn.textContent = "Выбрать героя";
-			return;
-		}
-		const spec = getChampionSpec(selectedSpec);
-		const lore = CHAMPION_LORE[selectedSpec];
-		const meta = createElement("div", "hub-emblem-meta");
-		meta.append(
-			createElement("strong", undefined, spec.name),
-			createElement(
-				"span",
-				undefined,
-				lore?.epithet ?? "Характеристики и умения ›",
-			),
-		);
-		emblemBtn.replaceChildren(createChampionEmblem(spec, 50), meta);
-		playBtn.textContent = "Играть";
-	};
 
 	const stepHero = (delta: number): void => {
 		const idx = selectedSpec ? allHeroIds.indexOf(selectedSpec) : -1;
@@ -652,11 +617,10 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		selectedSpec = nextId;
 		selectedKeystone = CHAMPION_DEFAULT_KEYSTONE[nextId] ?? "sustained";
 		saveLastHero(nextId);
-		syncEmblem();
+		if (!soloLobby.root.hidden) {
+			soloLobby.render(nextId, selectedRole);
+		}
 	};
-	prevHeroBtn.addEventListener("click", () => stepHero(-1));
-	nextHeroBtn.addEventListener("click", () => stepHero(1));
-	showcaseRow.append(prevHeroBtn, emblemBtn, nextHeroBtn);
 
 	const champOverlay = new ChampionOverlay({
 		initialSpecId: selectedSpec ?? "thorn",
@@ -667,11 +631,11 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			selectedKeystone = keystone;
 			selectedSpell2 = spell2;
 			saveLastHero(specId);
-			syncEmblem();
+			if (!soloLobby.root.hidden) {
+				soloLobby.render(specId, selectedRole);
+			}
 		},
 	});
-	emblemBtn.addEventListener("click", () => champOverlay.open());
-	syncEmblem();
 
 	const topIcons = createElement("nav", "hub-top-bar");
 	const makeHubIcon = (
@@ -706,36 +670,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	);
 	topIcons.append(topBrand, topTools);
 
-	const laneRow = createElement("div", "picker-row");
-	const laneButtons: Array<{ role: LaneRole; btn: HTMLButtonElement }> = [];
-	const syncLaneButtons = (): void => {
-		for (const item of laneButtons) {
-			item.btn.classList.toggle("btn-primary", item.role === selectedRole);
-		}
-	};
-	for (const opt of [
-		{ role: "top", label: "Верх" },
-		{ role: "jungle", label: "Лес" },
-		{ role: "mid", label: "Центр" },
-		{ role: "bot", label: "Стрелок" },
-		{ role: "support", label: "Поддержка" },
-	] as const) {
-		const lb = createElement("button", "btn btn-sm item-head-row");
-		lb.type = "button";
-		lb.append(
-			createIcon(`lane_${opt.role}`, 15),
-			document.createTextNode(opt.label),
-		);
-		lb.addEventListener("click", () => {
-			selectedRole = opt.role;
-			saveLastRole(opt.role);
-			syncLaneButtons();
-		});
-		laneButtons.push({ role: opt.role, btn: lb });
-		laneRow.append(lb);
-	}
-	syncLaneButtons();
-
 	const loadoutBar = new LoadoutBar(
 		() => ({
 			keystone: selectedKeystone,
@@ -755,35 +689,57 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		},
 	);
 
+	const soloLobby = new SoloLobbyPanel(
+		{
+			onStepHero: stepHero,
+			onOpenChampions: () => champOverlay.open(),
+			onSelectRole: (role) => {
+				selectedRole = role;
+				saveLastRole(role);
+				soloLobby.render(selectedSpec ?? "thorn", selectedRole);
+			},
+			onStartMatch: () => {
+				const chosen = selectedSpec ?? "thorn";
+				soloLobby.root.hidden = true;
+				stopBg();
+				const assignedTeam: Team = Math.random() < 0.5 ? "blue" : "red";
+				startMatch(
+					root,
+					strings,
+					chosen,
+					assignedTeam,
+					selectedKeystone,
+					selectedSpell2,
+					undefined,
+					playerNick,
+					selectedRole,
+					selectedTrinket,
+				);
+			},
+			onBack: () => {
+				soloLobby.root.hidden = true;
+			},
+		},
+		loadoutBar.root,
+	);
+
 	const hero = createElement("div", "hub-hero");
 	hero.append(
 		createElement("h1", undefined, strings.appTitle),
-		createElement("p", "hub-tagline", "Веб-MOBA 5v5 без сервера"),
-		showcaseRow,
-		loadoutBar.root,
-		laneRow,
+		createElement(
+			"p",
+			"hub-tagline",
+			"Мобильная и ПК веб-MOBA 5v5 без собственного сервера",
+		),
 	);
 
 	const actions = createElement("div", "hub-actions");
 	playBtn.addEventListener("click", () => {
 		if (!selectedSpec) {
-			champOverlay.open();
-			return;
+			selectedSpec = "thorn";
+			saveLastHero("thorn");
 		}
-		stopBg();
-		const assignedTeam: Team = Math.random() < 0.5 ? "blue" : "red";
-		startMatch(
-			root,
-			strings,
-			selectedSpec,
-			assignedTeam,
-			selectedKeystone,
-			selectedSpell2,
-			undefined,
-			playerNick,
-			selectedRole,
-			selectedTrinket,
-		);
+		soloLobby.open(selectedSpec, selectedRole, loadoutBar.root);
 	});
 	const statsBody = createElement("div", "ab-list");
 	const renderStatsBody = (): void => {
@@ -841,6 +797,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	hub.append(bgCanvas, vignette, topIcons, hero, actions, buildMeta);
 	root.replaceChildren(
 		hub,
+		soloLobby.root,
 		roomPanel.root,
 		champOverlay.root,
 		loadoutBar.modal,

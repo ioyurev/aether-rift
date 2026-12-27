@@ -1648,6 +1648,33 @@ body {
 	color: #b6c2d2;
 }
 
+.solo-layout {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 12px;
+	align-items: center;
+}
+
+.solo-controls-col {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.solo-map-col {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+}
+
+.lobby-minimap-canvas {
+	border-radius: 10px;
+	border: 1px solid #3c506b;
+	background: #0e1520;
+	flex-shrink: 0;
+}
+
 .hub-nav-arrow {
 	min-width: 44px;
 	min-height: 44px;

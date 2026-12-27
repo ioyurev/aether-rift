@@ -2,6 +2,7 @@ import { getChampionSpec } from "../core/champions";
 import type { RoomState } from "../core/room-protocol";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
+import { drawLobbyMinimap } from "./lobby-minimap";
 
 interface RoomViewCallbacks {
 	readonly onPickSlot: (slotId: string) => void;
@@ -34,6 +35,7 @@ export class RoomWaitingPanel {
 	private readonly titleEl: HTMLHeadingElement;
 	private readonly statusEl: HTMLParagraphElement;
 	private readonly teamsEl: HTMLDivElement;
+	private readonly mapCanvas: HTMLCanvasElement;
 	private readonly chatLog: HTMLDivElement;
 	private readonly readyBtn: HTMLButtonElement;
 	private readonly shuffleBtn: HTMLButtonElement;
@@ -108,8 +110,15 @@ export class RoomWaitingPanel {
 		this.statusEl = document.createElement("p");
 		this.statusEl.className = "hint-line";
 
+		const roomBody = document.createElement("div");
+		roomBody.className = "solo-layout";
 		this.teamsEl = document.createElement("div");
 		this.teamsEl.className = "room-teams";
+		this.mapCanvas = document.createElement("canvas");
+		this.mapCanvas.className = "lobby-minimap-canvas";
+		this.mapCanvas.width = 180;
+		this.mapCanvas.height = 180;
+		roomBody.append(this.teamsEl, this.mapCanvas);
 
 		const chatBox = document.createElement("div");
 		chatBox.className = "room-chat";
@@ -156,7 +165,7 @@ export class RoomWaitingPanel {
 		inputRow.append(chatInput, sendBtn);
 		chatBox.append(this.chatLog, quickRow, inputRow);
 
-		card.append(head, topBar, this.statusEl, this.teamsEl, chatBox);
+		card.append(head, topBar, this.statusEl, roomBody, chatBox);
 		this.root.append(card);
 	}
 
@@ -219,6 +228,17 @@ export class RoomWaitingPanel {
 		this.teamsEl.replaceChildren(
 			buildCol("blue", "Команда 1 (свободные слоты — боты)"),
 			buildCol("red", "Команда 2 (свободные слоты — боты)"),
+		);
+		const myTeam = mySlot?.team ?? "blue";
+		drawLobbyMinimap(
+			this.mapCanvas,
+			room.slots.map((s) => ({
+				role: s.role,
+				team: s.team,
+				specId: s.specId,
+				isPlayer: s.peerId === myPeerId,
+			})),
+			myTeam,
 		);
 
 		const chatNodes = room.chat.slice(-12).map((m) => {
