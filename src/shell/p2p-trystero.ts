@@ -1,16 +1,12 @@
-import { joinRoom, type Room } from "trystero";
+import { joinRoom, type Room } from "@trystero-p2p/torrent";
 import { electBestHost, type HostCandidate } from "../core/host-election";
 import { type P2pLink, toArrayBuffer } from "./p2p-manual";
-import { fetchTurnIceServers, WsRoomRelay } from "./ws-relay";
+import { fetchTurnIceServers, supportsWsRelay, WsRoomRelay } from "./ws-relay";
 
-const FAST_NOSTR_RELAYS = [
-	"wss://relay.ditto.pub",
-	"wss://relay.nostr.net",
-	"wss://nostr.overmind.lol",
-	"wss://relay.primal.net",
-	"wss://relay.snort.social",
-	"wss://nostr.sathoarder.com",
-	"wss://soloco.nl",
+const FAST_TORRENT_TRACKERS = [
+	"wss://tracker.openwebtorrent.com",
+	"wss://tracker.webtorrent.dev",
+	"wss://open.ftorrent.com",
 ];
 
 export type TransportMode = "webrtc" | "webrtc-turn" | "ws-relay";
@@ -93,7 +89,7 @@ export class TrysteroRoomConnector {
 		const room = joinRoom(
 			{
 				appId: "aether-rift-p2p-v1",
-				relayConfig: { urls: FAST_NOSTR_RELAYS, redundancy: 4 },
+				relayConfig: { urls: FAST_TORRENT_TRACKERS, redundancy: 3 },
 				...(hasTurn ? { turnConfig: turnServers } : {}),
 			},
 			normalized,
@@ -317,7 +313,7 @@ export class TrysteroRoomConnector {
 			}
 		});
 
-		if (handlers.relayUrl) {
+		if (handlers.relayUrl && supportsWsRelay(handlers.relayUrl)) {
 			this.wsRelay.connect(handlers.relayUrl, normalized, self.peerId, {
 				onPeerJoin: (peerId) => {
 					syncTransportMode();

@@ -51,8 +51,10 @@ describe("Canonical 10-slot pre-match P2P room", () => {
 		expect(room.slots.filter((s) => s.peerId !== null).length).toBe(1);
 	});
 
-	it("normalizes relay base URLs cleanly without trailing slashes", async () => {
-		const { normalizeRelayBaseUrl } = await import("../src/shell/ws-relay");
+	it("normalizes relay base URLs cleanly and detects HTTP-only Yandex Functions", async () => {
+		const { normalizeRelayBaseUrl, supportsWsRelay } = await import(
+			"../src/shell/ws-relay"
+		);
 		expect(normalizeRelayBaseUrl("aether-rift.workers.dev/")).toBe(
 			"https://aether-rift.workers.dev",
 		);
@@ -60,5 +62,9 @@ describe("Canonical 10-slot pre-match P2P room", () => {
 			"https://relay.example.com",
 		);
 		expect(normalizeRelayBaseUrl("   ")).toBe("");
+		expect(
+			supportsWsRelay("https://functions.yandexcloud.net/d4e1234567890"),
+		).toBe(false);
+		expect(supportsWsRelay("https://relay.example.com")).toBe(true);
 	});
 });

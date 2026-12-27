@@ -88,7 +88,7 @@ export class P2pLobbyPanel {
 		relayDetails.className = "manual-sdp";
 		const relaySummary = document.createElement("summary");
 		relaySummary.textContent =
-			"TURN / WebSocket-релей Cloudflare (для мобильного NAT и разных сетей)";
+			"TURN-эндпоинт / релей (Yandex Cloud Functions или Cloudflare Worker)";
 		const relayRow = document.createElement("div");
 		relayRow.className = "picker-row";
 		const relayInput = document.createElement("input");
@@ -96,7 +96,7 @@ export class P2pLobbyPanel {
 		relayInput.name = "relayUrl";
 		relayInput.type = "url";
 		relayInput.className = "room-input room-chat-input";
-		relayInput.placeholder = "https://aether-rift-relay.<имя>.workers.dev";
+		relayInput.placeholder = "https://functions.yandexcloud.net/<id>";
 		relayInput.value = loadSavedRelayUrl();
 		const relayTestBtn = document.createElement("button");
 		relayTestBtn.type = "button";

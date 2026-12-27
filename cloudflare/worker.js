@@ -114,23 +114,36 @@ export class RiftRoomDO {
 		this.ctx.acceptWebSocket(server);
 		server.serializeAttachment({ peerId });
 
-		const existingPeers = [];
+		const existingSet = new Set();
 		for (const ws of this.ctx.getWebSockets()) {
 			if (ws === server) {
 				continue;
 			}
 			const meta = ws.deserializeAttachment();
-			if (meta?.peerId) {
-				existingPeers.push(meta.peerId);
+			if (!meta?.peerId) {
+				continue;
+			}
+			if (meta.peerId === peerId) {
 				try {
-					ws.send(JSON.stringify({ kind: "sys_join", peerId }));
+					ws.close(1000, "replaced");
 				} catch {
-					// ignore closing socket
+					// ignore already closing socket
 				}
+				continue;
+			}
+			existingSet.add(meta.peerId);
+			try {
+				ws.send(JSON.stringify({ kind: "sys_join", peerId }));
+			} catch {
+				// ignore closing socket
 			}
 		}
 		server.send(
-			JSON.stringify({ kind: "sys_welcome", peerId, peers: existingPeers }),
+			JSON.stringify({
+				kind: "sys_welcome",
+				peerId,
+				peers: [...existingSet],
+			}),
 		);
 		return new Response(null, { status: 101, webSocket: client });
 	}

@@ -1,6 +1,10 @@
 const RELAY_URL_KEY = "aether_rift_relay_url_v1";
-export const DEFAULT_RELAY_URL =
-	"https://aether-rift-relay.redoran050.workers.dev";
+export const DEFAULT_RELAY_URL = "";
+
+export function supportsWsRelay(relayBaseUrl: string): boolean {
+	const clean = normalizeRelayBaseUrl(relayBaseUrl);
+	return Boolean(clean) && !/functions\.yandexcloud\.net/i.test(clean);
+}
 
 export function normalizeRelayBaseUrl(raw: string): string {
 	const trimmed = raw.trim().replace(/\/+$/, "");
@@ -62,10 +66,15 @@ export async function fetchTurnIceServers(
 	if (!clean) {
 		return { servers: [] };
 	}
+	const endpoint =
+		/functions\.yandexcloud\.net/i.test(clean) ||
+		/\/turn-credentials$/i.test(clean)
+			? clean
+			: `${clean}/turn-credentials`;
 	const ctrl = new AbortController();
-	const timer = window.setTimeout(() => ctrl.abort(), 7500);
+	const timer = window.setTimeout(() => ctrl.abort(), 3500);
 	try {
-		const resp = await fetch(`${clean}/turn-credentials`, {
+		const resp = await fetch(endpoint, {
 			signal: ctrl.signal,
 		});
 		if (!resp.ok) {
