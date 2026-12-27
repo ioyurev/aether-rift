@@ -776,8 +776,95 @@ body {
 	white-space: nowrap;
 }
 
-.event-banner[hidden] {
+.event-banner[hidden],
+.hud-chip-btn[hidden],
+.lvl-up-btn[hidden] {
 	display: none;
+}
+
+.stats-card-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	background: #101722;
+	border: 1px solid #2b384a;
+	font-size: 12px;
+}
+
+.stats-card-row.is-win {
+	border-left: 3px solid #4fd18b;
+}
+
+.stats-card-row.is-loss {
+	border-left: 3px solid #e06c75;
+}
+
+@media (max-height: 540px) {
+	.hud-top {
+		left: 106px;
+		top: 6px;
+		transform: none;
+		padding: 3px 8px;
+		gap: 6px;
+		font-size: 11px;
+		max-width: calc(100vw - 118px);
+		overflow-x: auto;
+	}
+
+	.comm-bar {
+		top: 42px;
+		right: 6px;
+		max-width: 170px;
+		gap: 3px;
+	}
+
+	.shop-bar {
+		top: 106px;
+		bottom: auto;
+		left: 6px;
+		max-width: 155px;
+		gap: 4px;
+	}
+
+	.chat-feed {
+		top: 178px;
+		left: 6px;
+		max-width: 185px;
+		gap: 2px;
+	}
+
+	.chat-line {
+		font-size: 10px;
+		padding: 2px 6px;
+	}
+
+	.hud-bottom {
+		bottom: 6px;
+		left: 44%;
+		transform: translateX(-50%);
+		padding: 4px 8px;
+		gap: 6px;
+	}
+
+	.vital-bars {
+		width: 124px;
+	}
+
+	.combat-arc {
+		right: 2px;
+		bottom: 2px;
+		transform: scale(0.84);
+		transform-origin: right bottom;
+	}
+
+	.event-banner {
+		top: 44px;
+		font-size: 12px;
+		padding: 4px 12px;
+	}
 }
 
 .inv-slot.is-filled {

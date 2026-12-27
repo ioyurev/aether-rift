@@ -511,6 +511,17 @@ export function stepSimulation(
 	}
 
 	for (const champ of state.champions) {
+		const cmdEarly = cmdById.get(champ.id);
+		if (cmdEarly?.levelUpSlot && champ.skillPoints > 0) {
+			const slot = cmdEarly.levelUpSlot;
+			const maxRank = slot === "r" ? 3 : 4;
+			const minLevel = slot === "r" ? 5 : 1;
+			if (champ.level >= minLevel && champ.abilityLevels[slot] < maxRank) {
+				champ.abilityLevels[slot] += 1;
+				champ.skillPoints -= 1;
+			}
+		}
+
 		if (champ.deadTimer > 0) {
 			champ.deadTimer = Math.max(0, champ.deadTimer - dt);
 			if (champ.deadTimer === 0) {
@@ -581,15 +592,6 @@ export function stepSimulation(
 
 		const cmd = cmdById.get(champ.id);
 		if (cmd) {
-			if (cmd.levelUpSlot && champ.skillPoints > 0) {
-				const slot = cmd.levelUpSlot;
-				const maxRank = slot === "r" ? 3 : 4;
-				const minLevel = slot === "r" ? 5 : 1;
-				if (champ.level >= minLevel && champ.abilityLevels[slot] < maxRank) {
-					champ.abilityLevels[slot] += 1;
-					champ.skillPoints -= 1;
-				}
-			}
 			if (cmd.recall && champ.recallRemaining <= 0) {
 				champ.recallRemaining = RECALL_DURATION;
 				champ.path = [];

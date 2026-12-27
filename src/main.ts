@@ -15,6 +15,12 @@ import {
 	summonVoidRam,
 } from "./core/jungle";
 import { dist, FOUNTAINS, MAP_WALLS } from "./core/map";
+import {
+	buildMatchRecord,
+	computeAggregateStats,
+	loadMatchHistory,
+	saveMatchRecord,
+} from "./core/match-stats";
 import { createNavGrid } from "./core/navgrid";
 import {
 	applySnapshotToState,
@@ -596,6 +602,29 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			selectedSpell2,
 		);
 	});
+	const statsBody = createElement("div", "ab-list");
+	const renderStatsBody = (): void => {
+		const history = loadMatchHistory();
+		const agg = computeAggregateStats(history);
+		const summary = createElement("p", "hint-line");
+		const favName = agg.favoriteSpecId
+			? getChampionSpec(agg.favoriteSpecId).name
+			: "—";
+		summary.textContent = `Матчей: ${agg.totalMatches} · Побед: ${agg.wins} (${agg.winRatePct} %) · Ср. K/D/A: ${agg.avgKills}/${agg.avgDeaths}/${agg.avgAssists} · Ср. CS: ${agg.avgCs} · Любимый герой: ${favName}`;
+		const rows = history.slice(0, 12).map((r) => {
+			const row = createElement(
+				"div",
+				r.won ? "stats-card-row is-win" : "stats-card-row is-loss",
+			);
+			const mins = Math.floor(r.durationSec / 60);
+			const secs = String(r.durationSec % 60).padStart(2, "0");
+			row.textContent = `${r.won ? "Победа" : "Поражение"} · ${getChampionSpec(r.playerSpecId).name} · ${r.kills}/${r.deaths}/${r.assists} · ${r.cs} CS · ${r.gold}g · ${mins}:${secs} · ${r.mode === "p2p" ? "P2P" : "Соло"} · MVP: ${getChampionSpec(r.mvpSpecId).name}`;
+			return row;
+		});
+		statsBody.replaceChildren(summary, ...rows);
+	};
+	const statsModal = wrapModal("Статистика матчей", statsBody);
+
 	const p2pBtn = createElement("button", "btn", "P2P-комната");
 	p2pBtn.type = "button";
 	p2pBtn.addEventListener("click", () => {
@@ -604,7 +633,13 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	const champBtn = createElement("button", "btn", "Чемпионы");
 	champBtn.type = "button";
 	champBtn.addEventListener("click", () => champOverlay.open());
-	actions.append(playBtn, p2pBtn, champBtn);
+	const statsBtn = createElement("button", "btn", "Статистика");
+	statsBtn.type = "button";
+	statsBtn.addEventListener("click", () => {
+		renderStatsBody();
+		statsModal.hidden = false;
+	});
+	actions.append(playBtn, p2pBtn, champBtn, statsBtn);
 
 	appAudio.setMusicMood("lobby");
 	const rotateOverlay = createElement("aside", "rotate-overlay");
@@ -617,6 +652,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		hub,
 		roomPanel.root,
 		champOverlay.root,
+		statsModal,
 		p2pModal,
 		audioModal,
 		helpModal,
@@ -767,8 +803,9 @@ function startMatch(
 	};
 
 	const isOnFountain = (): boolean =>
+		player.deadTimer > 0 ||
 		dist(player.pos, FOUNTAINS[player.team].pos) <=
-		FOUNTAINS[player.team].radius + 60;
+			FOUNTAINS[player.team].radius + 60;
 
 	const buyItem = (item: ItemSpec): void => {
 		if (!isOnFountain() || !canBuyItem(ownedIds, player.gold, item)) {
@@ -997,8 +1034,9 @@ function startMatch(
 		if (mobShopBar) {
 			mobShopBar.hidden = isDesktop;
 		}
+		const compactMobile = !isDesktop && window.innerHeight <= 540;
 		renderer.setMinimapPlacement(
-			isDesktop ? 188 : 124,
+			isDesktop ? 188 : compactMobile ? 92 : 124,
 			isDesktop ? "bottom-left" : "top-left",
 		);
 	};
@@ -1050,11 +1088,17 @@ function startMatch(
 		const m = mobileInput.consume(player);
 		const d = desktopInput.consume(player);
 
+		if (d.stopNow) {
+			player.path = [];
+		}
 		const cmd: PlayerCommand = {
 			championId: player.id,
 			moveDir: m.moveDir,
 			moveTarget: d.moveTarget,
-			attackPressed: m.attackPressed || d.attackPressed,
+			attackPressed:
+				m.attackPressed ||
+				d.attackPressed ||
+				(resolveIsDesktopUi(gameplaySettings.uiMode) && d.autoAcquire),
 			focusPreference: m.focusPreference,
 			castSlot: m.castSlot ?? d.castSlot ?? pcCastSlot,
 			castDir: m.castDir ?? d.castDir,
@@ -1279,6 +1323,10 @@ function startMatch(
 
 		if (state.phase === "ended" && !endJinglePlayed) {
 			endJinglePlayed = true;
+			const rec = buildMatchRecord(state, player.id, p2p ? "p2p" : "solo");
+			if (rec) {
+				saveMatchRecord(rec);
+			}
 			appAudio.setMusicMood("off");
 			appAudio.playJingle(state.winner === player.team ? "victory" : "defeat");
 		} else if (state.phase === "playing") {

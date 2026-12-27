@@ -5,6 +5,8 @@ import type { ArenaRenderer } from "./renderer";
 export interface DesktopInputResult {
 	readonly moveTarget?: Vec2;
 	readonly attackPressed: boolean;
+	readonly autoAcquire: boolean;
+	readonly stopNow: boolean;
 	readonly castSlot?: AbilitySlot;
 	readonly castDir?: Vec2;
 	readonly castPos?: Vec2;
@@ -15,12 +17,17 @@ export interface DesktopInputResult {
 
 export class DesktopInputController {
 	private pendingMove: Vec2 | null = null;
+	private rightHeld = false;
+	private attackMoveMode = false;
+	private autoAttackLatched = false;
+	private pendingStop = false;
 	private pendingCast: AbilitySlot | null = null;
 	private pendingLevelUp: AbilitySlot | null = null;
 	private pendingSummoner: 0 | 1 | null = null;
 	private pendingRecall = false;
 	private cursorScreen: Vec2 = { x: 640, y: 360 };
 	private minimapDragging = false;
+	private lastHeldEmit = 0;
 	private readonly renderer: ArenaRenderer;
 	private readonly onToggleTab: () => void;
 	private readonly onToggleShop: () => void;
@@ -46,6 +53,7 @@ export class DesktopInputController {
 			}
 		});
 		canvas.addEventListener("pointerdown", (e) => {
+			this.cursorScreen = { x: e.clientX, y: e.clientY };
 			if (
 				e.button === 0 &&
 				this.renderer.tryMinimapPeek(e.clientX, e.clientY)
@@ -53,12 +61,22 @@ export class DesktopInputController {
 				this.minimapDragging = true;
 				return;
 			}
+			if (e.button === 0 && this.attackMoveMode) {
+				this.attackMoveMode = false;
+				this.autoAttackLatched = true;
+				this.pendingMove = { ...this.cursorScreen };
+				return;
+			}
 			if (e.button === 2) {
-				this.cursorScreen = { x: e.clientX, y: e.clientY };
+				this.rightHeld = true;
+				this.autoAttackLatched = true;
 				this.pendingMove = { ...this.cursorScreen };
 			}
 		});
-		window.addEventListener("pointerup", () => {
+		window.addEventListener("pointerup", (e) => {
+			if (e.button === 2) {
+				this.rightHeld = false;
+			}
 			if (this.minimapDragging) {
 				this.minimapDragging = false;
 				this.renderer.clearMinimapPeek();
@@ -76,6 +94,17 @@ export class DesktopInputController {
 			} else if (k === "p") {
 				e.preventDefault();
 				this.onToggleShop();
+			} else if (k === "a") {
+				this.attackMoveMode = true;
+				this.autoAttackLatched = true;
+			} else if (k === "s") {
+				this.pendingStop = true;
+				this.autoAttackLatched = false;
+				this.rightHeld = false;
+				this.pendingMove = null;
+			} else if (k === " ") {
+				e.preventDefault();
+				this.renderer.clearMinimapPeek();
 			} else if (k === "q" || k === "w" || k === "e" || k === "r") {
 				if (e.ctrlKey || e.shiftKey) {
 					this.pendingLevelUp = k;
@@ -87,12 +116,18 @@ export class DesktopInputController {
 			} else if (k === "f") {
 				this.pendingSummoner = 1;
 			} else if (k === "b") {
+				this.autoAttackLatched = false;
 				this.pendingRecall = true;
 			}
 		});
 	}
 
 	consume(player: ChampionState): DesktopInputResult {
+		const now = performance.now();
+		if (this.rightHeld && !this.pendingMove && now - this.lastHeldEmit >= 90) {
+			this.pendingMove = { ...this.cursorScreen };
+			this.lastHeldEmit = now;
+		}
 		const moveTarget = this.pendingMove
 			? this.renderer.screenToWorld(
 					this.pendingMove.x,
@@ -110,11 +145,13 @@ export class DesktopInputController {
 			y: cursorWorld.y - player.pos.y,
 		});
 
+		const stopNow = this.pendingStop;
 		const castSlot = this.pendingCast ?? undefined;
 		const summonerIndex = this.pendingSummoner ?? undefined;
 		const recall = this.pendingRecall;
 		const levelUpSlot = this.pendingLevelUp ?? undefined;
 
+		this.pendingStop = false;
 		this.pendingMove = null;
 		this.pendingCast = null;
 		this.pendingSummoner = null;
@@ -123,7 +160,9 @@ export class DesktopInputController {
 
 		return {
 			moveTarget,
-			attackPressed: Boolean(moveTarget),
+			attackPressed: this.autoAttackLatched,
+			autoAcquire: !recall && !stopNow,
+			stopNow,
 			castSlot,
 			castDir: castSlot || summonerIndex !== undefined ? dir : undefined,
 			castPos: castSlot ? cursorWorld : undefined,
