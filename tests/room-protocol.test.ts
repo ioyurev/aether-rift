@@ -53,7 +53,7 @@ describe("Canonical 10-slot pre-match P2P room", () => {
 
 	it("normalizes relay base URLs cleanly and detects HTTP-only Yandex Functions", async () => {
 		const { DEFAULT_RELAY_URL, normalizeRelayBaseUrl, supportsWsRelay } =
-			await import("../src/shell/ws-relay");
+			await import("../src/shell/relay-config");
 		expect(normalizeRelayBaseUrl("aether-rift.workers.dev/")).toBe(
 			"https://aether-rift.workers.dev",
 		);
@@ -65,6 +65,7 @@ describe("Canonical 10-slot pre-match P2P room", () => {
 			/^https:\/\/functions\.yandexcloud\.net\//,
 		);
 		expect(supportsWsRelay(DEFAULT_RELAY_URL)).toBe(false);
+		expect(supportsWsRelay("https://d5d1234.apigw.yandexcloud.net")).toBe(true);
 		expect(supportsWsRelay("https://relay.example.com")).toBe(true);
 	});
 });

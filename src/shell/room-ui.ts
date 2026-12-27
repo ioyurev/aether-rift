@@ -200,6 +200,15 @@ export class RoomWaitingPanel {
 	reset(): void {
 		this.lastSlotsSig = "";
 		this.lastChatSig = "";
+		this.titleEl.textContent = "";
+		this.statusEl.textContent = "";
+		this.transportEl.textContent = "WebRTC";
+		this.readyBtn.disabled = true;
+		this.readyBtn.textContent = "Готов";
+		this.versionWarnEl.hidden = true;
+		this.versionWarnEl.replaceChildren();
+		this.teamsEl.replaceChildren();
+		this.chatLog.replaceChildren();
 	}
 
 	setTransportLabel(mode: "webrtc" | "webrtc-turn" | "ws-relay"): void {

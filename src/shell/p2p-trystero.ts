@@ -1,7 +1,8 @@
 import { joinRoom, type Room } from "@trystero-p2p/torrent";
 import { electBestHost, type HostCandidate } from "../core/host-election";
 import { type P2pLink, toArrayBuffer } from "./p2p-manual";
-import { fetchTurnIceServers, supportsWsRelay, WsRoomRelay } from "./ws-relay";
+import { fetchTurnIceServers, supportsWsRelay } from "./relay-config";
+import { WsRoomRelay } from "./ws-relay";
 
 const FAST_TORRENT_TRACKERS = [
 	"wss://tracker.openwebtorrent.com",
@@ -77,9 +78,13 @@ export class TrysteroRoomConnector {
 		if (normalized.length < 3) {
 			throw new Error("Код комнаты должен содержать минимум 3 символа");
 		}
-		const turnRes = handlers.relayUrl
-			? await fetchTurnIceServers(handlers.relayUrl)
-			: { servers: [] as RTCIceServer[] };
+		const hasWsRelay = Boolean(
+			handlers.relayUrl && supportsWsRelay(handlers.relayUrl),
+		);
+		const turnRes =
+			handlers.relayUrl && !hasWsRelay
+				? await fetchTurnIceServers(handlers.relayUrl)
+				: { servers: [] as RTCIceServer[] };
 		const turnServers = turnRes.servers;
 		const relayFetchErr = turnRes.error;
 		const hasTurn = turnServers.length > 0;

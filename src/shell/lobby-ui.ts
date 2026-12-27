@@ -5,7 +5,8 @@ import {
 	fetchTurnIceServers,
 	loadSavedRelayUrl,
 	saveRelayUrl,
-} from "./ws-relay";
+	supportsWsRelay,
+} from "./relay-config";
 
 interface LobbyCallbacks {
 	readonly onConnected: (link: P2pLink) => void;
@@ -88,7 +89,7 @@ export class P2pLobbyPanel {
 		relayDetails.className = "manual-sdp";
 		const relaySummary = document.createElement("summary");
 		relaySummary.textContent =
-			"TURN-эндпоинт / релей (Yandex Cloud Functions или Cloudflare Worker)";
+			"Релей / TURN-эндпоинт (Yandex Cloud API Gateway / Cloud Functions)";
 		const relayRow = document.createElement("div");
 		relayRow.className = "picker-row";
 		const relayInput = document.createElement("input");
@@ -96,7 +97,7 @@ export class P2pLobbyPanel {
 		relayInput.name = "relayUrl";
 		relayInput.type = "url";
 		relayInput.className = "room-input room-chat-input";
-		relayInput.placeholder = "https://functions.yandexcloud.net/<id>";
+		relayInput.placeholder = "https://<id>.apigw.yandexcloud.net";
 		relayInput.value = loadSavedRelayUrl();
 		const relayTestBtn = document.createElement("button");
 		relayTestBtn.type = "button";
@@ -109,14 +110,21 @@ export class P2pLobbyPanel {
 				this.statusEl.textContent = "URL релея очищен (режим только STUN).";
 				return;
 			}
-			this.statusEl.textContent = "Проверка релея...";
+			if (/apigw\.yandexcloud\.net/i.test(clean)) {
+				this.statusEl.textContent =
+					"Yandex API Gateway WS-релей сохранён (WebRTC STUN + резервный WS без зарубежного TURN).";
+				return;
+			}
+			this.statusEl.textContent = "Проверка эндпоинта...";
 			void fetchTurnIceServers(clean).then(({ servers, error }) => {
 				this.statusEl.textContent =
 					servers.length > 0
-						? `Релей готов: получено ${servers.length} TURN/STUN-серверов.`
+						? `Эндпоинт готов: получено ${servers.length} TURN/STUN-серверов.`
 						: error
-							? `Релей недоступен (${error}). Проверьте сеть/VPN.`
-							: "Worker доступен для WS-релея (TURN-секреты не настроены).";
+							? `Эндпоинт недоступен (${error}). Проверьте URL и сеть.`
+							: supportsWsRelay(clean)
+								? "WS-релей сохранён (TURN-серверы не возвращены)."
+								: "Эндпоинт ответил, но список TURN-серверов пуст.";
 			});
 		});
 		relayRow.append(relayInput, relayTestBtn);
@@ -284,7 +292,7 @@ export class P2pLobbyPanel {
 					onError: (msg) => {
 						this.statusEl.textContent =
 							!relayUrl && /TURN/i.test(msg)
-								? "Прямой WebRTC заблокирован мобильным/строгим NAT: укажите URL Cloudflare Worker ниже или откройте игру в одной Wi-Fi сети."
+								? "Прямой WebRTC заблокирован мобильным/строгим NAT: укажите URL Yandex Cloud API Gateway ниже или откройте игру в одной Wi-Fi сети."
 								: `Ошибка сети: ${msg}`;
 					},
 				})
@@ -323,7 +331,7 @@ export class P2pLobbyPanel {
 					onError: (msg) => {
 						this.statusEl.textContent =
 							!relayUrl && /TURN/i.test(msg)
-								? "Прямой WebRTC заблокирован мобильным/строгим NAT: укажите URL Cloudflare Worker ниже или откройте игру в одной Wi-Fi сети."
+								? "Прямой WebRTC заблокирован мобильным/строгим NAT: укажите URL Yandex Cloud API Gateway ниже или откройте игру в одной Wi-Fi сети."
 								: `Ошибка сети: ${msg}`;
 					},
 				})

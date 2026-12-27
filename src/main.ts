@@ -99,7 +99,10 @@ import { MobileInputController } from "./shell/input-mobile";
 import { LoadoutBar } from "./shell/loadout-ui";
 import { P2pLobbyPanel } from "./shell/lobby-ui";
 import type { P2pLink } from "./shell/p2p-manual";
-import type { TrysteroRoomConnector } from "./shell/p2p-trystero";
+import type {
+	TransportMode,
+	TrysteroRoomConnector,
+} from "./shell/p2p-trystero";
 import { RadialPingMenu } from "./shell/radial-menu";
 import { ArenaRenderer } from "./shell/renderer";
 import { RoomWaitingPanel } from "./shell/room-ui";
@@ -357,6 +360,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				},
 				getCloseReason: () => netCloseReason,
 				getRttMs: () => netRttMs,
+				getTransportMode: () => activeTrystero?.getTransportMode() ?? "webrtc",
 				canonicalParticipants: participants,
 				localSlotId: mySlot.slotId,
 				remoteSlotId: remoteSlot?.slotId ?? null,
@@ -532,6 +536,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			roomState = null;
 			roomPanel.reset();
 			roomPanel.root.hidden = true;
+			p2pModal.hidden = false;
 		},
 	});
 
@@ -1009,6 +1014,7 @@ interface P2pRuntime {
 	) => void;
 	readonly getCloseReason: () => string | null;
 	readonly getRttMs: () => number | null;
+	readonly getTransportMode?: () => TransportMode;
 	readonly canonicalParticipants?: ReturnType<
 		typeof buildMatchParticipantsFromRoom
 	>;
@@ -1660,7 +1666,8 @@ function startMatch(
 		});
 		if (p2p?.link.role === "host" && !p2p.getCloseReason()) {
 			netSendAcc += dt;
-			if (netSendAcc >= 0.05) {
+			const sendInterval = p2p.getTransportMode?.() === "ws-relay" ? 0.1 : 0.05;
+			if (netSendAcc >= sendInterval) {
 				netSendAcc = 0;
 				p2p.link.send(encodeSnapshotForTeam(state, world, vision, enemyTeam));
 			}
