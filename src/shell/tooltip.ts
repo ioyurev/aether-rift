@@ -1,3 +1,5 @@
+import { renderRichText } from "./rich-text";
+
 export function setTooltip(
 	el: HTMLElement,
 	title: string,
@@ -51,9 +53,9 @@ export function installTooltipManager(): void {
 		activeTarget = target;
 		titleEl.textContent = t;
 		const meta = target.dataset.tipMeta ?? "";
-		metaEl.textContent = meta;
+		renderRichText(metaEl, meta);
 		metaEl.hidden = meta.length === 0;
-		bodyEl.textContent = target.dataset.tipBody ?? "";
+		renderRichText(bodyEl, target.dataset.tipBody ?? "");
 		position(target.getBoundingClientRect());
 	};
 

@@ -230,6 +230,10 @@ export class TrysteroRoomConnector {
 				);
 			}
 		});
+
+		if (requestedRole === "host" && !autoElectHost) {
+			openLink("host");
+		}
 		return self.peerId;
 	}
 

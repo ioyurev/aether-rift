@@ -350,6 +350,14 @@ export class DesktopHudDock {
 						cd,
 					);
 				}
+				const CC_RU: Readonly<Record<string, string>> = {
+					stun: "оглушение",
+					root: "корень",
+					slow: "замедление",
+					silence: "немота",
+					knockback: "отбрасывание",
+					stasis: "стазис",
+				};
 				const effects: string[] = [];
 				if (spec.baseDamage > 0) {
 					effects.push(`урон ${spec.baseDamage}`);
@@ -361,7 +369,7 @@ export class DesktopHudDock {
 					effects.push(`лечение ${spec.heal}`);
 				}
 				if (spec.ccType) {
-					effects.push(`контроль (${spec.ccType})`);
+					effects.push(CC_RU[spec.ccType] ?? spec.ccType);
 				}
 				const desc = ABILITY_DESCRIPTIONS[spec.id] ?? "";
 				const statsNote = effects.length > 0 ? ` (${effects.join(", ")})` : "";

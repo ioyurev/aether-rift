@@ -17,7 +17,7 @@ import { renderBuffsStrip } from "./buffs-ui";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
-
+import { renderRichText } from "./rich-text";
 import { setTooltip } from "./tooltip";
 
 interface HudCallbacks {
@@ -579,19 +579,22 @@ export class MatchHud {
 			const rows: HTMLElement[] = [];
 			const pRow = document.createElement("div");
 			pRow.className = "ab-item";
-			pRow.textContent = `P · ${spec.passiveName}: ${PASSIVE_DESCRIPTIONS[spec.id] ?? ""}`;
+			renderRichText(
+				pRow,
+				`P · ${spec.passiveName}: ${PASSIVE_DESCRIPTIONS[spec.id] ?? ""}`,
+			);
 			rows.push(pRow);
 			for (const slot of ["q", "w", "e", "r"] as const) {
 				const ab = spec.abilities[slot];
 				const rank = player.abilityLevels[slot];
 				const r = document.createElement("div");
 				r.className = "ab-item item-head-row";
-				r.replaceChildren(
-					createAbilityIcon(spec.id, slot, 24),
-					document.createTextNode(
-						`${slot.toUpperCase()} (Ур.${rank}) · ${ab.name} — КД ${ab.cooldown} с, мана ${ab.manaCost}. ${ABILITY_DESCRIPTIONS[ab.id] ?? ""}`,
-					),
+				const bodySpan = document.createElement("span");
+				renderRichText(
+					bodySpan,
+					`${slot.toUpperCase()} (Ур.${rank}) · ${ab.name} — КД ${ab.cooldown} с, мана ${ab.manaCost}. ${ABILITY_DESCRIPTIONS[ab.id] ?? ""}`,
 				);
+				r.replaceChildren(createAbilityIcon(spec.id, slot, 24), bodySpan);
 				rows.push(r);
 			}
 			for (const idx of [0, 1] as const) {

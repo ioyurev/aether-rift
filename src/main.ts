@@ -468,6 +468,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			});
 		},
 		onPickChampion: () => champOverlay.open(),
+		onPickLoadout: () => loadoutBar.openModal("keystone"),
 		onLeave: () => {
 			void activeTrystero?.leave();
 			activeTrystero = null;

@@ -8,6 +8,7 @@ import {
 } from "../i18n/lore";
 import { createAbilityIcon } from "./ability-icons";
 import { createIcon } from "./icons";
+import { renderRichText } from "./rich-text";
 import { createStatChips } from "./stat-badges";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -273,7 +274,10 @@ export class ChampionOverlay {
 		abList.className = "ab-list";
 		const pLine = document.createElement("div");
 		pLine.className = "ab-item";
-		pLine.textContent = `P · ${active.passiveName}: ${PASSIVE_DESCRIPTIONS[active.id] ?? ""}`;
+		renderRichText(
+			pLine,
+			`P · ${active.passiveName}: ${PASSIVE_DESCRIPTIONS[active.id] ?? ""}`,
+		);
 		abList.append(pLine);
 		for (const slot of ["q", "w", "e", "r"] as const) {
 			const ab = active.abilities[slot];
@@ -310,7 +314,7 @@ export class ChampionOverlay {
 			);
 			const descEl = document.createElement("div");
 			descEl.className = "hint-line";
-			descEl.textContent = ABILITY_DESCRIPTIONS[ab.id] ?? "";
+			renderRichText(descEl, ABILITY_DESCRIPTIONS[ab.id] ?? "");
 			row.replaceChildren(headRow, descEl);
 			abList.append(row);
 		}

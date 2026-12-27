@@ -12,6 +12,7 @@ interface RoomViewCallbacks {
 	readonly onSendChat: (text: string) => void;
 	readonly onChangeNick: (nick: string) => void;
 	readonly onPickChampion: () => void;
+	readonly onPickLoadout: () => void;
 	readonly onLeave: () => void;
 }
 
@@ -81,6 +82,12 @@ export class RoomWaitingPanel {
 		champBtn.textContent = "Сменить чемпиона";
 		champBtn.addEventListener("click", () => callbacks.onPickChampion());
 
+		const gearBtn = document.createElement("button");
+		gearBtn.type = "button";
+		gearBtn.className = "btn btn-sm";
+		gearBtn.textContent = "Снаряжение";
+		gearBtn.addEventListener("click", () => callbacks.onPickLoadout());
+
 		this.readyBtn = document.createElement("button");
 		this.readyBtn.type = "button";
 		this.readyBtn.className = "btn btn-sm btn-primary";
@@ -102,6 +109,7 @@ export class RoomWaitingPanel {
 		topBar.append(
 			this.nickInput,
 			champBtn,
+			gearBtn,
 			this.readyBtn,
 			this.shuffleBtn,
 			this.startBtn,
