@@ -34,6 +34,9 @@ export interface RoomState {
 	readonly code: string;
 	hostPeerId: string;
 	readonly autoHost: boolean;
+	hostProtoVersion?: number;
+	hostBuildHash?: string;
+	versionMismatchPeers?: Record<string, string>;
 	slots: RoomSlot[];
 	chat: RoomChatMessage[];
 	nextChatId: number;

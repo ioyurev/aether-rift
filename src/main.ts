@@ -42,6 +42,7 @@ import {
 	decodeSnapshot,
 	encodeClientInput,
 	encodeSnapshotForTeam,
+	PROTO_VERSION,
 } from "./core/net-protocol";
 import {
 	createSignalBus,
@@ -251,6 +252,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		createSettingsPanel(appAudio, gameplaySettings, (next) => {
 			if (next.nickname) {
 				playerNick = next.nickname;
+				syncMyRoomProfile();
 			}
 		}),
 	);
@@ -260,8 +262,11 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	let netRttMs: number | null = null;
 	let activeLink: P2pLink | null = null;
 	let activeTrystero: TrysteroRoomConnector | null = null;
+	const localBuildHash =
+		typeof __BUILD_HASH__ !== "undefined" ? __BUILD_HASH__ : "dev";
 	let roomState: RoomState | null = null;
 	let countdownTimer: number | null = null;
+	let roomSyncTimer: number | null = null;
 	let myPeerId = "local";
 	let playerNick = gameplaySettings.nickname || "Игрок";
 	if (!gameplaySettings.nickname) {
@@ -276,10 +281,32 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	}
 	let onClientSnapshot: ((buf: ArrayBuffer) => void) | null = null;
 
-	const broadcastRoom = (): void => {
+	const stopRoomSyncTimer = (): void => {
+		if (roomSyncTimer !== null) {
+			window.clearInterval(roomSyncTimer);
+			roomSyncTimer = null;
+		}
+	};
+
+	const renderRoomPanel = (): void => {
+		if (roomState) {
+			roomPanel.render(
+				roomState,
+				myPeerId,
+				{ onPickSlot: sendPickSlot },
+				PROTO_VERSION,
+				localBuildHash,
+			);
+		}
+	};
+
+	const broadcastRoom = (targetPeerId?: string): void => {
 		if (roomState && activeLink?.role === "host" && activeTrystero) {
+			roomState.hostProtoVersion = PROTO_VERSION;
+			roomState.hostBuildHash = localBuildHash;
 			activeTrystero.sendRoomJson(
 				JSON.stringify({ kind: "state", room: roomState }),
+				targetPeerId,
 			);
 		}
 	};
@@ -288,6 +315,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		if (!roomState || !activeLink) {
 			return;
 		}
+		stopRoomSyncTimer();
 		if (countdownTimer !== null) {
 			window.clearInterval(countdownTimer);
 			countdownTimer = null;
@@ -356,9 +384,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 						if (roomState) {
 							roomState.countdownSec = null;
 							broadcastRoom();
-							roomPanel.render(roomState, myPeerId, {
-								onPickSlot: sendPickSlot,
-							});
+							renderRoomPanel();
 						}
 						return;
 					}
@@ -373,7 +399,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 						launchRoomMatch();
 					} else {
 						broadcastRoom();
-						roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+						renderRoomPanel();
 					}
 				}, 1000);
 			}
@@ -391,15 +417,30 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		if (activeLink?.role === "host") {
 			handleHostRoomAction(myPeerId, payload);
 		} else {
-			activeTrystero.sendRoomJson(
-				JSON.stringify(payload),
-				roomState.hostPeerId,
-			);
+			const hostTarget =
+				roomState.hostPeerId !== "pending" ? roomState.hostPeerId : undefined;
+			activeTrystero.sendRoomJson(JSON.stringify(payload), hostTarget);
 		}
 	};
 
 	const sendPickSlot = (slotId: string): void =>
 		sendRoomAction({ kind: "move", slotId });
+
+	const syncMyRoomProfile = (): void => {
+		if (!roomState || !activeTrystero || roomState.started) {
+			return;
+		}
+		sendRoomAction({
+			kind: "join",
+			nick: playerNick,
+			specId: selectedSpec ?? "thorn",
+			keystone: selectedKeystone,
+			spell2: selectedSpell2,
+			trinket: selectedTrinket,
+			protoVersion: PROTO_VERSION,
+			buildHash: localBuildHash,
+		});
+	};
 
 	const handleHostRoomAction = (
 		fromPeer: string,
@@ -410,13 +451,33 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		}
 		const kind = msg.kind;
 		if (kind === "join") {
+			const peerNick = String(msg.nick ?? "Игрок");
+			const peerProto = Number(msg.protoVersion ?? 0);
+			const peerHash = String(msg.buildHash ?? "");
+			const mismatches = roomState.versionMismatchPeers ?? {};
+			if (peerProto && peerProto !== PROTO_VERSION) {
+				mismatches[fromPeer] =
+					`У игрока ${peerNick} несовместимая версия протокола (v${peerProto} ≠ v${PROTO_VERSION}).`;
+			} else if (
+				peerHash &&
+				peerHash !== "dev" &&
+				localBuildHash !== "dev" &&
+				peerHash !== localBuildHash
+			) {
+				mismatches[fromPeer] =
+					`У игрока ${peerNick} другая сборка (${peerHash} ≠ ${localBuildHash}).`;
+			} else {
+				delete mismatches[fromPeer];
+			}
+			roomState.versionMismatchPeers = mismatches;
 			assignPeerToFreeSlot(
 				roomState,
 				fromPeer,
-				String(msg.nick ?? "Игрок"),
+				peerNick,
 				String(msg.specId ?? "thorn"),
 				(msg.keystone as KeystoneId) ?? "sustained",
 				(msg.spell2 as SummonerSpellId) ?? "heal",
+				(msg.trinket as TrinketId) ?? "ward",
 			);
 		} else if (kind === "move") {
 			movePeerToSlot(roomState, fromPeer, String(msg.slotId ?? ""));
@@ -440,7 +501,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		}
 		checkAutoCountdown();
 		broadcastRoom();
-		roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+		renderRoomPanel();
 	};
 
 	const roomPanel = new RoomWaitingPanel(playerNick, {
@@ -459,17 +520,12 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			} catch {
 				// ignore storage errors
 			}
-			sendRoomAction({
-				kind: "join",
-				nick: playerNick,
-				specId: selectedSpec,
-				keystone: selectedKeystone,
-				spell2: selectedSpell2,
-			});
+			syncMyRoomProfile();
 		},
 		onPickChampion: () => champOverlay.open(),
 		onPickLoadout: () => loadoutBar.openModal("keystone"),
 		onLeave: () => {
+			stopRoomSyncTimer();
 			void activeTrystero?.leave();
 			activeTrystero = null;
 			activeLink = null;
@@ -477,6 +533,25 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			roomPanel.root.hidden = true;
 		},
 	});
+
+	const sendClientJoin = (
+		trystero: TrysteroRoomConnector,
+		target?: string,
+	): void => {
+		trystero.sendRoomJson(
+			JSON.stringify({
+				kind: "join",
+				nick: playerNick,
+				specId: selectedSpec ?? "thorn",
+				keystone: selectedKeystone,
+				spell2: selectedSpell2,
+				trinket: selectedTrinket,
+				protoVersion: PROTO_VERSION,
+				buildHash: localBuildHash,
+			}),
+			target,
+		);
+	};
 
 	const lobby = new P2pLobbyPanel({
 		onEnterRoom: (code, link, trystero) => {
@@ -487,6 +562,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			netRttMs = 0;
 			myPeerId = trystero.getSelfId();
 			const heroForRoom = selectedSpec ?? "thorn";
+			stopRoomSyncTimer();
 			if (link.role === "host") {
 				roomState = createRoomState(code, myPeerId, false);
 				assignPeerToFreeSlot(
@@ -499,20 +575,30 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 					selectedTrinket,
 				);
 				broadcastRoom();
-				roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+				renderRoomPanel();
+				roomSyncTimer = window.setInterval(() => {
+					if (roomState && !roomState.started && activeLink?.role === "host") {
+						broadcastRoom();
+					}
+				}, 1200);
 			} else {
 				roomState = createRoomState(code, "pending", false);
-				trystero.sendRoomJson(
-					JSON.stringify({
-						kind: "join",
-						nick: playerNick,
-						specId: heroForRoom,
-						keystone: selectedKeystone,
-						spell2: selectedSpell2,
-						trinket: selectedTrinket,
-					}),
-				);
-				roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+				sendClientJoin(trystero);
+				renderRoomPanel();
+				roomSyncTimer = window.setInterval(() => {
+					if (
+						!roomState ||
+						roomState.started ||
+						activeLink?.role !== "client"
+					) {
+						return;
+					}
+					const hostTarget =
+						roomState.hostPeerId !== "pending"
+							? roomState.hostPeerId
+							: undefined;
+					sendClientJoin(trystero, hostTarget);
+				}, 1000);
 			}
 		},
 		onRoomMessage: (fromPeer, json) => {
@@ -525,7 +611,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 					if (incoming.started && !wasStarted) {
 						launchRoomMatch();
 					} else if (!incoming.started) {
-						roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+						renderRoomPanel();
 					}
 				} else if (activeLink?.role === "host") {
 					handleHostRoomAction(fromPeer, msg);
@@ -534,16 +620,24 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				// ignore malformed room json
 			}
 		},
-		onPeerJoined: () => {
-			if (activeLink?.role === "host" && roomState) {
-				broadcastRoom();
+		onPeerJoined: (peerId) => {
+			if (!roomState || roomState.started || !activeTrystero) {
+				return;
+			}
+			if (activeLink?.role === "host") {
+				broadcastRoom(peerId);
+			} else if (activeLink?.role === "client") {
+				sendClientJoin(activeTrystero, peerId);
 			}
 		},
 		onPeerLeft: (peerId) => {
 			if (activeLink?.role === "host" && roomState && !roomState.started) {
+				if (roomState.versionMismatchPeers) {
+					delete roomState.versionMismatchPeers[peerId];
+				}
 				removePeerFromRoom(roomState, peerId);
 				broadcastRoom();
-				roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
+				renderRoomPanel();
 			}
 		},
 		onConnected: (link) => {
@@ -635,6 +729,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			if (!soloLobby.root.hidden) {
 				soloLobby.render(specId, selectedRole);
 			}
+			syncMyRoomProfile();
 		},
 	});
 
@@ -687,6 +782,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			if (patch.trinket) {
 				selectedTrinket = patch.trinket;
 			}
+			syncMyRoomProfile();
 		},
 	);
 
@@ -787,13 +883,13 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		createElement("h2", undefined, strings.rotateTitle),
 		createElement("p", undefined, strings.rotateHint),
 	);
-	const buildHash =
-		typeof __BUILD_HASH__ !== "undefined" ? __BUILD_HASH__ : "dev";
 	const buildTime = typeof __BUILD_TIME__ !== "undefined" ? __BUILD_TIME__ : "";
 	const buildMeta = createElement(
 		"div",
 		"hub-build-meta",
-		buildTime ? `Сборка ${buildHash} · ${buildTime}` : `Сборка ${buildHash}`,
+		buildTime
+			? `Сборка ${localBuildHash} · ${buildTime}`
+			: `Сборка ${localBuildHash}`,
 	);
 	hub.append(bgCanvas, vignette, topIcons, hero, actions, buildMeta);
 	root.replaceChildren(

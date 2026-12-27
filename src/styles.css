@@ -768,10 +768,37 @@ body {
 
 .arena-root.is-desktop-ui .match-chat-drawer {
 	left: 12px;
-	top: 112px;
+	top: 96px;
 	bottom: auto;
 	transform: none;
 	width: 330px;
+}
+
+.arena-root.is-desktop-ui .match-chat-log {
+	max-height: 130px;
+}
+
+.chat-line svg {
+	flex-shrink: 0;
+}
+
+.room-version-warn {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 7px 10px;
+	border-radius: 8px;
+	border: 1px solid #f2c96b;
+	background: rgba(78, 56, 16, 0.72);
+	color: #fff3c4;
+	font-size: 12px;
+}
+
+.room-version-warn.is-hard {
+	border-color: #ff6b74;
+	background: rgba(84, 22, 28, 0.85);
+	color: #ffd7db;
 }
 
 .hud-chip-btn {
@@ -2410,7 +2437,7 @@ body {
 	}
 }
 
-@media (orientation: portrait) and (max-width: 900px) {
+@media (orientation: portrait) and (max-width: 900px) and (pointer: coarse) {
 	.rotate-overlay {
 		display: flex;
 	}

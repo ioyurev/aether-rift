@@ -34,6 +34,7 @@ const ROLE_LABELS: Readonly<Record<string, string>> = {
 export class RoomWaitingPanel {
 	readonly root: HTMLElement;
 	private readonly titleEl: HTMLHeadingElement;
+	private readonly versionWarnEl: HTMLDivElement;
 	private readonly statusEl: HTMLParagraphElement;
 	private readonly teamsEl: HTMLDivElement;
 	private readonly mapCanvas: HTMLCanvasElement;
@@ -115,6 +116,10 @@ export class RoomWaitingPanel {
 			this.startBtn,
 		);
 
+		this.versionWarnEl = document.createElement("div");
+		this.versionWarnEl.className = "room-version-warn";
+		this.versionWarnEl.hidden = true;
+
 		this.statusEl = document.createElement("p");
 		this.statusEl.className = "hint-line";
 
@@ -173,7 +178,14 @@ export class RoomWaitingPanel {
 		inputRow.append(chatInput, sendBtn);
 		chatBox.append(this.chatLog, quickRow, inputRow);
 
-		card.append(head, topBar, this.statusEl, roomBody, chatBox);
+		card.append(
+			head,
+			topBar,
+			this.versionWarnEl,
+			this.statusEl,
+			roomBody,
+			chatBox,
+		);
 		this.root.append(card);
 	}
 
@@ -181,6 +193,8 @@ export class RoomWaitingPanel {
 		room: RoomState,
 		myPeerId: string,
 		callbacks: { readonly onPickSlot: (slotId: string) => void },
+		localProtoVersion = 0,
+		localBuildHash = "dev",
 	): void {
 		this.root.hidden = false;
 		const isHost = room.hostPeerId === myPeerId;
@@ -189,6 +203,46 @@ export class RoomWaitingPanel {
 		this.startBtn.hidden = !isHost;
 		const mySlot = room.slots.find((s) => s.peerId === myPeerId);
 		this.readyBtn.textContent = mySlot?.ready ? "Не готов" : "Готов";
+		const warnMsgs: string[] = [];
+		let hardMismatch = false;
+		if (
+			room.hostProtoVersion &&
+			localProtoVersion &&
+			room.hostProtoVersion !== localProtoVersion
+		) {
+			hardMismatch = true;
+			warnMsgs.push(
+				`Несовместимая версия протокола (у хоста v${room.hostProtoVersion}, у вас v${localProtoVersion}).`,
+			);
+		} else if (
+			room.hostBuildHash &&
+			room.hostBuildHash !== "dev" &&
+			localBuildHash !== "dev" &&
+			room.hostBuildHash !== localBuildHash
+		) {
+			warnMsgs.push(
+				`Разные сборки: у хоста ${room.hostBuildHash}, у вас ${localBuildHash}.`,
+			);
+		}
+		if (room.versionMismatchPeers) {
+			const peerIssues = Object.values(room.versionMismatchPeers);
+			if (peerIssues.length > 0) {
+				warnMsgs.push(...peerIssues);
+			}
+		}
+		this.versionWarnEl.hidden = warnMsgs.length === 0;
+		this.versionWarnEl.classList.toggle("is-hard", hardMismatch);
+		if (warnMsgs.length > 0) {
+			const txt = document.createElement("span");
+			txt.textContent = `${warnMsgs.join(" ")} Рекомендуется обновить страницу.`;
+			const reloadBtn = document.createElement("button");
+			reloadBtn.type = "button";
+			reloadBtn.className = "btn btn-sm";
+			reloadBtn.textContent = "Обновить игру";
+			reloadBtn.addEventListener("click", () => window.location.reload());
+			this.versionWarnEl.replaceChildren(txt, reloadBtn);
+		}
+
 		this.statusEl.textContent =
 			room.countdownSec !== null
 				? `Все готовы! Старт через ${Math.ceil(room.countdownSec)} с...`

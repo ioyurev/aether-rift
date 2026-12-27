@@ -575,6 +575,8 @@ export function castSummonerSpell(
 	const meta = SUMMONER_SPELLS[spellId];
 	const normDir = normalize(dir.x === 0 && dir.y === 0 ? caster.facing : dir);
 
+	const fxFrom = { x: caster.pos.x, y: caster.pos.y };
+
 	switch (spellId) {
 		case "flash": {
 			const target = {
@@ -583,12 +585,45 @@ export function castSummonerSpell(
 			};
 			caster.pos = resolveWallCollision(target, caster.radius, navGrid.walls);
 			caster.path = [];
+			state.abilityFx.push({
+				kind: "dash_trail",
+				from: fxFrom,
+				to: { x: caster.pos.x, y: caster.pos.y },
+				dir: normDir,
+				radius: caster.radius,
+				color: "#ffe082",
+				accent: "#fff8dc",
+				remaining: 0.38,
+				maxLife: 0.38,
+			});
+			state.abilityFx.push({
+				kind: "aura_ring",
+				from: fxFrom,
+				to: { x: caster.pos.x, y: caster.pos.y },
+				dir: normDir,
+				radius: 68,
+				color: "#ffe082",
+				accent: "#ffffff",
+				remaining: 0.38,
+				maxLife: 0.38,
+			});
 			break;
 		}
 		case "heal": {
 			const healAmount = 95 + caster.level * 18;
 			applyHeal(caster, healAmount);
 			caster.buffs.push({ kind: "move_speed", remaining: 1.5, value: 90 });
+			state.abilityFx.push({
+				kind: "aura_ring",
+				from: fxFrom,
+				to: fxFrom,
+				dir: normDir,
+				radius: 88,
+				color: "#4fd18b",
+				accent: "#b5ffda",
+				remaining: 0.5,
+				maxLife: 0.5,
+			});
 			let lowestAlly: ChampionState | undefined;
 			for (const ally of state.champions) {
 				if (
@@ -611,6 +646,17 @@ export function castSummonerSpell(
 					kind: "move_speed",
 					remaining: 1.5,
 					value: 90,
+				});
+				state.abilityFx.push({
+					kind: "bolt_beam",
+					from: fxFrom,
+					to: { x: lowestAlly.pos.x, y: lowestAlly.pos.y },
+					dir: normDir,
+					radius: 40,
+					color: "#4fd18b",
+					accent: "#b5ffda",
+					remaining: 0.4,
+					maxLife: 0.4,
 				});
 			}
 			break;
@@ -635,6 +681,17 @@ export function castSummonerSpell(
 			}
 			enemy.buffs.push({ kind: "grievous_wounds", remaining: 5, value: 0.5 });
 			applyDamage(state, enemy, 70 + caster.level * 22, "true", caster.id);
+			state.abilityFx.push({
+				kind: "bolt_beam",
+				from: fxFrom,
+				to: { x: enemy.pos.x, y: enemy.pos.y },
+				dir: normDir,
+				radius: 32,
+				color: "#ff6b35",
+				accent: "#ffe082",
+				remaining: 0.45,
+				maxLife: 0.45,
+			});
 			break;
 		}
 		case "smite": {
@@ -648,6 +705,17 @@ export function castSummonerSpell(
 				return false;
 			}
 			minion.hp = Math.max(0, minion.hp - (420 + caster.level * 30));
+			state.abilityFx.push({
+				kind: "bolt_beam",
+				from: { x: minion.pos.x, y: minion.pos.y - 160 },
+				to: { x: minion.pos.x, y: minion.pos.y },
+				dir: { x: 0, y: 1 },
+				radius: 42,
+				color: "#ffe082",
+				accent: "#ffffff",
+				remaining: 0.38,
+				maxLife: 0.38,
+			});
 			break;
 		}
 	}
