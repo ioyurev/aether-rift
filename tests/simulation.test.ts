@@ -165,6 +165,43 @@ describe("Combat math, abilities, and static balance invariants", () => {
 		);
 		expect(p1.abilityLevels.r).toBe(1);
 	});
+
+	it("smart-taps Flash along facing and offensive skills toward nearest enemy champion or minion", () => {
+		const grid = createNavGrid(MAP_WALLS);
+		const state = createMatchState([
+			{ id: "p1", specId: "solaris", team: "blue", role: "mid" },
+			{ id: "e1", specId: "thorn", team: "red", role: "top" },
+		]);
+		const p1 = state.champions[0];
+		const e1 = state.champions[1];
+		if (!p1 || !e1) {
+			return;
+		}
+		p1.pos = { x: 2800, y: 2800 };
+		p1.facing = { x: 0, y: -1 };
+		e1.pos = { x: 2800, y: 3100 };
+
+		// Quick-tap Q (no castDir) auto-aims south toward enemy champion instead of north facing
+		stepSimulation(
+			state,
+			[{ championId: "p1", castSlot: "q" }],
+			SIM_TICK_DT,
+			grid,
+		);
+		const proj = state.projectiles[0];
+		expect(proj).toBeDefined();
+		expect(proj?.dir.y ?? 0).toBeGreaterThan(0.9);
+
+		// Quick-tap Flash blinks along movement facing (north)
+		const yBefore = p1.pos.y;
+		stepSimulation(
+			state,
+			[{ championId: "p1", summonerIndex: 0 }],
+			SIM_TICK_DT,
+			grid,
+		);
+		expect(p1.pos.y).toBeLessThan(yBefore - 200);
+	});
 });
 
 describe("Minion waves, Wild Rift last-hit, and tower rules", () => {

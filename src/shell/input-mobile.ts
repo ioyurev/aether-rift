@@ -44,8 +44,8 @@ export class MobileInputController {
 	private autoAttackActive = false;
 	private pendingAttackTap = false;
 	private focusMode: FocusMode = "auto";
-	private pendingCast: { slot: AbilitySlot; dir: Vec2 } | null = null;
-	private lastFlashDir: Vec2 = { x: 1, y: 0 };
+	private pendingCast: { slot: AbilitySlot; dir?: Vec2 } | null = null;
+	private lastFlashDir?: Vec2;
 	private pendingSummoner: 0 | 1 | null = null;
 	private pendingRecall = false;
 	private pendingLevelUp: AbilitySlot | null = null;
@@ -54,6 +54,7 @@ export class MobileInputController {
 		pointerId: number;
 		origin: Vec2;
 		dir: Vec2;
+		dragged: boolean;
 		range: number;
 		radius: number;
 		cancelled: boolean;
@@ -187,7 +188,8 @@ export class MobileInputController {
 				slot: "flash",
 				pointerId: e.pointerId,
 				origin: { x: e.clientX, y: e.clientY },
-				dir: { x: 1, y: 0 },
+				dir: { x: 0, y: 0 },
+				dragged: false,
 				range: 260,
 				radius: 44,
 				cancelled: false,
@@ -206,6 +208,7 @@ export class MobileInputController {
 			const dy = e.clientY - this.activeAim.origin.y;
 			const len = Math.hypot(dx, dy);
 			if (len > 10) {
+				this.activeAim.dragged = true;
 				this.activeAim.dir = { x: dx / len, y: dy / len };
 			}
 			const rect = this.cancelZone.getBoundingClientRect();
@@ -226,7 +229,9 @@ export class MobileInputController {
 			if (!this.activeAim.cancelled) {
 				this.pendingSummoner = 0;
 				this.pendingCast = null;
-				this.lastFlashDir = this.activeAim.dir;
+				this.lastFlashDir = this.activeAim.dragged
+					? this.activeAim.dir
+					: undefined;
 			}
 			this.activeAim = null;
 			this.cancelZone.hidden = true;
@@ -315,7 +320,7 @@ export class MobileInputController {
 	}
 
 	peekAim(): AimPreview {
-		if (!this.activeAim) {
+		if (!this.activeAim?.dragged) {
 			return {
 				active: false,
 				dir: { x: 0, y: 0 },
@@ -401,7 +406,8 @@ export class MobileInputController {
 							slot,
 							pointerId: e.pointerId,
 							origin: { x: e.clientX, y: e.clientY },
-							dir: { x: 1, y: 0 },
+							dir: { x: 0, y: 0 },
+							dragged: false,
 							range: ab.range || 160,
 							radius: ab.radius ?? 80,
 							cancelled: false,
@@ -418,6 +424,7 @@ export class MobileInputController {
 						const dy = e.clientY - this.activeAim.origin.y;
 						const len = Math.hypot(dx, dy);
 						if (len > 10) {
+							this.activeAim.dragged = true;
 							this.activeAim.dir = { x: dx / len, y: dy / len };
 						}
 						const rect = this.cancelZone.getBoundingClientRect();
@@ -438,7 +445,7 @@ export class MobileInputController {
 						if (!this.activeAim.cancelled && this.activeAim.slot !== "flash") {
 							this.pendingCast = {
 								slot: this.activeAim.slot,
-								dir: this.activeAim.dir,
+								dir: this.activeAim.dragged ? this.activeAim.dir : undefined,
 							};
 						}
 						this.activeAim = null;
@@ -480,22 +487,7 @@ export class MobileInputController {
 	}
 
 	consume(player: ChampionState): MobileInputResult {
-		const aimPreview: AimPreview = this.activeAim
-			? {
-					active: true,
-					dir: this.activeAim.dir,
-					range: this.activeAim.range,
-					radius: this.activeAim.radius,
-					cancelled: this.activeAim.cancelled,
-					shape: this.activeAim.shape,
-				}
-			: {
-					active: false,
-					dir: { x: 0, y: 0 },
-					range: 0,
-					radius: 0,
-					cancelled: false,
-				};
+		const aimPreview: AimPreview = this.peekAim();
 
 		const hasMove =
 			Math.abs(this.moveClient.x) > 0.05 || Math.abs(this.moveClient.y) > 0.05;
@@ -515,11 +507,13 @@ export class MobileInputController {
 			attackPressed: this.attackHeld || this.autoAttackActive || attackTap,
 			focusPreference: this.focusMode,
 			castSlot: cast?.slot,
-			castDir: cast
+			castDir: cast?.dir
 				? toWorldDir(cast.dir, player.team)
-				: summoner === 0
+				: summoner === 0 && this.lastFlashDir
 					? toWorldDir(this.lastFlashDir, player.team)
-					: undefined,
+					: summoner === 0 && hasMove
+						? toWorldDir(this.moveClient, player.team)
+						: undefined,
 			summonerIndex: summoner ?? undefined,
 			recall,
 			levelUpSlot: levelUpSlot ?? undefined,

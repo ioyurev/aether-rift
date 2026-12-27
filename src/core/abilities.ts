@@ -189,7 +189,58 @@ export function castAbility(
 		return false;
 	}
 
-	const normDir = normalize(dir.x === 0 && dir.y === 0 ? caster.facing : dir);
+	const isQuickTap = Math.abs(dir.x) < 1e-4 && Math.abs(dir.y) < 1e-4;
+	let autoTargetPos: Vec2 | undefined = targetPos;
+	let resolvedDir = dir;
+	if (isQuickTap) {
+		resolvedDir = caster.facing;
+		const isOffensive =
+			spec.baseDamage > 0 &&
+			(spec.kind === "skillshot" ||
+				spec.kind === "aoe_zone" ||
+				spec.kind === "cone_cleave" ||
+				spec.kind === "targeted_bolt" ||
+				(spec.kind === "dash" && Boolean(spec.backwardDash)));
+		if (isOffensive) {
+			const searchRange = Math.max(spec.range, spec.radius ?? 0);
+			let bestPos: Vec2 | null = null;
+			let bestDist = Number.POSITIVE_INFINITY;
+			for (const enemy of state.champions) {
+				if (enemy.team === caster.team || enemy.deadTimer > 0) {
+					continue;
+				}
+				const d = dist(caster.pos, enemy.pos);
+				if (d <= searchRange + enemy.radius && d < bestDist) {
+					bestDist = d;
+					bestPos = enemy.pos;
+				}
+			}
+			if (!bestPos) {
+				for (const minion of state.minions) {
+					if (minion.team === caster.team || minion.hp <= 0) {
+						continue;
+					}
+					const d = dist(caster.pos, minion.pos);
+					if (d <= searchRange + minion.radius && d < bestDist) {
+						bestDist = d;
+						bestPos = minion.pos;
+					}
+				}
+			}
+			if (bestPos) {
+				resolvedDir = {
+					x: bestPos.x - caster.pos.x,
+					y: bestPos.y - caster.pos.y,
+				};
+				if (spec.kind === "aoe_zone" && !autoTargetPos) {
+					autoTargetPos = bestPos;
+				}
+			}
+		}
+	}
+	const normDir = normalize(
+		resolvedDir.x === 0 && resolvedDir.y === 0 ? caster.facing : resolvedDir,
+	);
 	const rawDamage = computeAbilityDamage(caster, spec);
 
 	switch (spec.kind) {
@@ -268,7 +319,7 @@ export function castAbility(
 			break;
 		}
 		case "aoe_zone": {
-			const center = targetPos ?? {
+			const center = autoTargetPos ?? {
 				x: caster.pos.x + normDir.x * Math.min(spec.range, 200),
 				y: caster.pos.y + normDir.y * Math.min(spec.range, 200),
 			};

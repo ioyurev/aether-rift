@@ -656,7 +656,7 @@ export function stepSimulation(
 					state,
 					champ,
 					cmd.summonerIndex,
-					cmd.castDir ?? champ.facing,
+					cmd.castDir ?? { x: 0, y: 0 },
 					cmd.castTargetId,
 					navGrid,
 				);
@@ -667,7 +667,7 @@ export function stepSimulation(
 					state,
 					champ,
 					spec,
-					cmd.castDir ?? champ.facing,
+					cmd.castDir ?? { x: 0, y: 0 },
 					cmd.castPos,
 					cmd.castTargetId,
 					navGrid,
