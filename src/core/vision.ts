@@ -22,22 +22,87 @@ interface VisionSource {
 	remaining: number;
 }
 
+interface VisionWard {
+	readonly id: number;
+	readonly team: Team;
+	readonly pos: Vec2;
+	readonly radius: number;
+	remaining: number;
+}
+
 export interface VisionState {
 	pulses: VisionRevealPulse[];
 	extraSources: VisionSource[];
+	wards: VisionWard[];
+	nextWardId: number;
+	wardCharges: Record<string, { charges: number; recharge: number }>;
+	sweeperCd: Record<string, number>;
 	revealedChampionsUntil: Record<string, number>;
 }
 
 const CHAMP_VISION_RANGE = 680;
 const MINION_VISION_RANGE = 380;
 const TOWER_VISION_RANGE = 520;
+const WARD_RADIUS = 560;
+const WARD_DURATION = 90;
+const SWEEPER_RADIUS = 480;
+const SWEEPER_COOLDOWN = 45;
 
 export function createVisionState(): VisionState {
 	return {
 		pulses: [],
 		extraSources: [],
+		wards: [],
+		nextWardId: 1,
+		wardCharges: {},
+		sweeperCd: {},
 		revealedChampionsUntil: {},
 	};
+}
+
+export function placeWard(
+	vision: VisionState,
+	actor: ChampionState,
+	pos: Vec2,
+): boolean {
+	if (actor.deadTimer > 0) {
+		return false;
+	}
+	const entry = vision.wardCharges[actor.id] ?? { charges: 2, recharge: 0 };
+	vision.wardCharges[actor.id] = entry;
+	if (entry.charges <= 0) {
+		return false;
+	}
+	entry.charges -= 1;
+	if (entry.recharge <= 0) {
+		entry.recharge = 45;
+	}
+	vision.wards.push({
+		id: vision.nextWardId,
+		team: actor.team,
+		pos: { x: pos.x, y: pos.y },
+		radius: WARD_RADIUS,
+		remaining: WARD_DURATION,
+	});
+	vision.nextWardId += 1;
+	return true;
+}
+
+export function useSweeper(vision: VisionState, actor: ChampionState): number {
+	if (actor.deadTimer > 0 || (vision.sweeperCd[actor.id] ?? 0) > 0) {
+		return 0;
+	}
+	vision.sweeperCd[actor.id] = SWEEPER_COOLDOWN;
+	createVisionPulse(vision, actor.team, actor.pos, SWEEPER_RADIUS, 5.0);
+	const before = vision.wards.length;
+	vision.wards = vision.wards.filter(
+		(w) => w.team === actor.team || dist(w.pos, actor.pos) > SWEEPER_RADIUS,
+	);
+	const destroyed = before - vision.wards.length;
+	if (destroyed > 0) {
+		actor.gold += destroyed * 30;
+	}
+	return destroyed;
 }
 
 export function createVisionPulse(
@@ -77,6 +142,24 @@ export function tickVision(vision: VisionState, dt: number): void {
 		s.remaining -= dt;
 	}
 	vision.extraSources = vision.extraSources.filter((s) => s.remaining > 0);
+	for (const w of vision.wards) {
+		w.remaining -= dt;
+	}
+	vision.wards = vision.wards.filter((w) => w.remaining > 0);
+	for (const id of Object.keys(vision.wardCharges)) {
+		const e = vision.wardCharges[id];
+		if (!e || e.charges >= 2) {
+			continue;
+		}
+		e.recharge -= dt;
+		if (e.recharge <= 0) {
+			e.charges += 1;
+			e.recharge = e.charges < 2 ? 45 : 0;
+		}
+	}
+	for (const id of Object.keys(vision.sweeperCd)) {
+		vision.sweeperCd[id] = Math.max(0, (vision.sweeperCd[id] ?? 0) - dt);
+	}
 }
 
 export function isInBush(
@@ -142,6 +225,15 @@ export function isPositionVisibleToTeam(
 			return true;
 		}
 	}
+	for (const w of vision.wards) {
+		if (
+			w.team === viewerTeam &&
+			w.remaining > 0 &&
+			dist(w.pos, pos) <= w.radius
+		) {
+			return true;
+		}
+	}
 	return false;
 }
 
@@ -178,11 +270,21 @@ export function isChampionVisibleToTeam(
 	if (allyInSameBush) {
 		return true;
 	}
-	return vision.pulses.some(
-		(p) =>
-			p.team === viewerTeam &&
-			p.remaining > 0 &&
-			dist(p.pos, target.pos) <= p.radius,
+	if (
+		vision.pulses.some(
+			(p) =>
+				p.team === viewerTeam &&
+				p.remaining > 0 &&
+				dist(p.pos, target.pos) <= p.radius,
+		)
+	) {
+		return true;
+	}
+	return vision.wards.some(
+		(w) =>
+			w.team === viewerTeam &&
+			w.remaining > 0 &&
+			dist(w.pos, bushCenter) <= bush.radius + 90,
 	);
 }
 

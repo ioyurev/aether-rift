@@ -16,6 +16,8 @@ import {
 	createVisionState,
 	filterVisibleForTeam,
 	isChampionVisibleToTeam,
+	placeWard,
+	useSweeper,
 } from "../src/core/vision";
 
 describe("Fog of war, bushes, and Scryer's Bloom reveal", () => {
@@ -44,6 +46,30 @@ describe("Fog of war, bushes, and Scryer's Bloom reveal", () => {
 		expect(
 			isChampionVisibleToTeam(state, vision, red, "blue", MAP_BUSHES),
 		).toBe(true);
+	});
+
+	it("places wards revealing bushes and clears enemy wards with sweeper for gold", () => {
+		const state = createMatchState([
+			{ id: "b1", specId: "thorn", team: "blue", role: "support" },
+			{ id: "r1", specId: "veyra", team: "red", role: "bot" },
+		]);
+		const blue = state.champions[0];
+		const red = state.champions[1];
+		const bush = MAP_BUSHES[0];
+		if (!blue || !red || !bush) {
+			return;
+		}
+		const vision = createVisionState();
+		blue.pos = { x: bush.x + 160, y: bush.y };
+		red.pos = { x: bush.x, y: bush.y };
+		expect(placeWard(vision, blue, { x: bush.x, y: bush.y })).toBe(true);
+		expect(
+			isChampionVisibleToTeam(state, vision, red, "blue", MAP_BUSHES),
+		).toBe(true);
+
+		const goldBefore = red.gold;
+		expect(useSweeper(vision, red)).toBe(1);
+		expect(red.gold - goldBefore).toBe(30);
 	});
 
 	it("reveals enemies in fog/bush when hitting Scryer's Bloom", () => {

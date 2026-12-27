@@ -42,6 +42,10 @@ const BLUE_SIDE_WALLS: readonly RectObstacle[] = [
 	{ id: "w_river_ridge_b", x: 3020, y: 3320, w: 240, h: 190 },
 	{ id: "w_bot_west_b", x: 2460, y: 4580, w: 540, h: 200 },
 	{ id: "w_bot_east_b", x: 3320, y: 4580, w: 480, h: 200 },
+	// 3-sided U-shaped enclosure for Dragon Pit (single entrance facing river NW)
+	{ id: "w_dragon_s", x: 3560, y: 4040, w: 560, h: 120 },
+	{ id: "w_dragon_e", x: 4020, y: 3560, w: 120, h: 520 },
+	{ id: "w_dragon_w", x: 3540, y: 3880, w: 110, h: 220 },
 ];
 
 export const MAP_WALLS: readonly RectObstacle[] = [

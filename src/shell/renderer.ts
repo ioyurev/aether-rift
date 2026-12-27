@@ -486,6 +486,11 @@ export class ArenaRenderer {
 				punch(p.pos, p.radius);
 			}
 		}
+		for (const w of vision.wards) {
+			if (w.team === viewerTeam && w.remaining > 0) {
+				punch(w.pos, w.radius);
+			}
+		}
 		fctx.globalCompositeOperation = "source-over";
 	}
 
@@ -1003,6 +1008,41 @@ export class ArenaRenderer {
 			ctx.restore();
 		}
 
+		// Allied wards and active scanner pulses on arena
+		for (const w of vision.wards) {
+			if (w.team === viewerTeam && w.remaining > 0) {
+				const wp = toClientCoords(w.pos, viewerTeam);
+				ctx.save();
+				ctx.fillStyle = "#52d1dc";
+				ctx.strokeStyle = "#d9fbff";
+				ctx.lineWidth = 2;
+				ctx.beginPath();
+				ctx.arc(wp.x, wp.y, 12, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.stroke();
+				ctx.restore();
+			}
+		}
+		for (const pu of vision.pulses) {
+			if (pu.team === viewerTeam && pu.remaining > 0) {
+				const pp = toClientCoords(pu.pos, viewerTeam);
+				ctx.save();
+				ctx.strokeStyle = "rgba(98, 224, 245, 0.55)";
+				ctx.lineWidth = 3;
+				ctx.setLineDash([16, 12]);
+				ctx.beginPath();
+				ctx.arc(
+					pp.x,
+					pp.y,
+					pu.radius * (0.65 + 0.35 * Math.sin(this.animTime * 4)),
+					0,
+					Math.PI * 2,
+				);
+				ctx.stroke();
+				ctx.restore();
+			}
+		}
+
 		// Fog of war overlay (client-space aligned)
 		ctx.drawImage(this.fogCanvas, 0, 0, MAP_SIZE, MAP_SIZE);
 
@@ -1112,6 +1152,7 @@ export class ArenaRenderer {
 		this.drawMinimap(
 			state,
 			world,
+			vision,
 			signals,
 			visible.minions,
 			visibleChampIds,
@@ -1139,6 +1180,7 @@ export class ArenaRenderer {
 	private drawMinimap(
 		state: GameState,
 		world: WorldState,
+		vision: VisionState,
 		signals: readonly TeamSignal[],
 		visibleMinions: GameState["minions"],
 		visibleChampIds: ReadonlySet<string>,
@@ -1245,6 +1287,15 @@ export class ArenaRenderer {
 			Math.min(vw, x0 + s - Math.max(x0, vx)),
 			Math.min(vh, y0 + s - Math.max(y0, vy)),
 		);
+		for (const w of vision.wards) {
+			if (w.team === viewerTeam && w.remaining > 0) {
+				const wp = toClientCoords(w.pos, viewerTeam);
+				ctx.fillStyle = "#52d1dc";
+				ctx.beginPath();
+				ctx.arc(x0 + wp.x * k, y0 + wp.y * k, 3, 0, Math.PI * 2);
+				ctx.fill();
+			}
+		}
 		for (const sig of signals) {
 			const p = toClientCoords(sig.pos, viewerTeam);
 			ctx.strokeStyle =

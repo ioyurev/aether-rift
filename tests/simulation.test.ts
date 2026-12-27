@@ -39,7 +39,7 @@ describe("3-lane map and 180-degree client rotation", () => {
 			y: MAP_SIZE - 2740,
 		});
 		expect(toWorldDir({ x: 1, y: -0.5 }, "red")).toEqual({ x: -1, y: 0.5 });
-		expect(MAP_WALLS.length).toBe(16);
+		expect(MAP_WALLS.length).toBe(22);
 		expect(MAP_BUSHES.length).toBe(16);
 		expect(JUNGLE_ANCHORS.length).toBe(10);
 	});

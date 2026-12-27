@@ -71,7 +71,9 @@ import type {
 import {
 	createVisionState,
 	filterVisibleForTeam,
+	placeWard,
 	tickVision,
+	useSweeper,
 } from "./core/vision";
 import { CHAMPION_LORE, MONSTER_LORE, WORLD_MYTH } from "./i18n/lore";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
@@ -85,6 +87,7 @@ import { MobileInputController } from "./shell/input-mobile";
 import { P2pLobbyPanel } from "./shell/lobby-ui";
 import type { P2pLink } from "./shell/p2p-manual";
 import type { TrysteroRoomConnector } from "./shell/p2p-trystero";
+import { RadialPingMenu } from "./shell/radial-menu";
 import { ArenaRenderer } from "./shell/renderer";
 import { RoomWaitingPanel } from "./shell/room-ui";
 import {
@@ -1155,12 +1158,85 @@ function startMatch(
 		createElement("p", undefined, strings.rotateHint),
 	);
 
+	const radial = new RadialPingMenu((kind, text) => {
+		appAudio.unlock();
+		appAudio.playPing();
+		const targetPos =
+			kind === "objective"
+				? { x: 3820, y: 3820 }
+				: { x: player.pos.x, y: player.pos.y };
+		emitSignal(
+			signals,
+			player.team,
+			player.id,
+			getChampionSpec(player.specId).name,
+			kind,
+			targetPos,
+			text,
+			state.time,
+			false,
+		);
+	});
+	const onRadialKeyDown = (e: KeyboardEvent): void => {
+		const tag = (e.target as HTMLElement | null)?.tagName;
+		if (tag === "INPUT" || tag === "TEXTAREA") {
+			return;
+		}
+		if (e.code === "KeyC" && !radial.isOpen()) {
+			radial.open();
+		} else if (e.code === "Digit4") {
+			if (placeWard(vision, player, player.pos)) {
+				hud.showBanner("Вард установлен (90 с)");
+			}
+		} else if (e.code === "Digit5") {
+			const cleared = useSweeper(vision, player);
+			hud.showBanner(
+				cleared > 0
+					? `Антивард уничтожил вардов: ${cleared} (+${cleared * 30}g)`
+					: "Сканирование области...",
+			);
+		}
+	};
+	const onRadialKeyUp = (e: KeyboardEvent): void => {
+		if (e.code === "KeyC" && radial.isOpen()) {
+			radial.commit();
+		}
+	};
+	const onRadialMove = (e: PointerEvent): void => {
+		radial.updatePointer(e.clientX, e.clientY);
+	};
+	let touchHoldTimer: number | null = null;
+	canvas.addEventListener("pointerdown", (e) => {
+		if (e.pointerType !== "touch") {
+			return;
+		}
+		const cx = window.innerWidth * 0.5;
+		const cy = window.innerHeight * 0.5;
+		if (Math.hypot(e.clientX - cx, e.clientY - cy) <= 120) {
+			touchHoldTimer = window.setTimeout(() => radial.open(), 360);
+		}
+	});
+	const cancelHold = (): void => {
+		if (touchHoldTimer !== null) {
+			window.clearTimeout(touchHoldTimer);
+			touchHoldTimer = null;
+		}
+		if (radial.isOpen()) {
+			radial.commit();
+		}
+	};
+	window.addEventListener("keydown", onRadialKeyDown);
+	window.addEventListener("keyup", onRadialKeyUp);
+	window.addEventListener("pointermove", onRadialMove);
+	window.addEventListener("pointerup", cancelHold);
+
 	arenaRoot.append(
 		canvas,
 		hud.root,
 		mobileInput.root,
 		pcDock.root,
 		shop.root,
+		radial.root,
 		matchSettingsModal,
 		rotateOverlay,
 	);
