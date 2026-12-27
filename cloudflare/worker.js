@@ -16,31 +16,64 @@ export default {
 		const url = new URL(request.url);
 
 		if (url.pathname === "/turn-credentials") {
-			if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) {
-				return Response.json(
-					{ iceServers: [], turnConfigured: false },
-					{ headers: CORS_HEADERS },
-				);
+			if (env.METERED_DOMAIN && env.METERED_API_KEY) {
+				const host = env.METERED_DOMAIN.includes(".")
+					? env.METERED_DOMAIN
+					: `${env.METERED_DOMAIN}.metered.live`;
+				const mUrl = `https://${host}/api/v1/turn/credentials?apiKey=${encodeURIComponent(env.METERED_API_KEY)}`;
+				try {
+					const mResp = await fetch(mUrl);
+					if (mResp.ok) {
+						const data = await mResp.json();
+						const servers = Array.isArray(data)
+							? data
+							: (data?.iceServers ?? []);
+						if (servers.length > 0) {
+							return Response.json(
+								{
+									iceServers: servers,
+									turnConfigured: true,
+									provider: "metered",
+								},
+								{ headers: CORS_HEADERS },
+							);
+						}
+					}
+				} catch {
+					// fall through cleanly to soft fallback
+				}
 			}
-			const cfUrl = `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`;
-			const resp = await fetch(cfUrl, {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ ttl: 86400 }),
-			});
-			if (!resp.ok) {
-				return Response.json(
-					{ iceServers: [], turnConfigured: false, status: resp.status },
-					{ status: 502, headers: CORS_HEADERS },
-				);
+
+			if (env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) {
+				const cfUrl = `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`;
+				try {
+					const resp = await fetch(cfUrl, {
+						method: "POST",
+						headers: {
+							Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
+							"Content-Type": "application/json",
+						},
+						body: JSON.stringify({ ttl: 86400 }),
+					});
+					if (resp.ok) {
+						const data = await resp.json();
+						return Response.json(
+							{
+								iceServers: data.iceServers ?? [],
+								turnConfigured: true,
+								provider: "cloudflare",
+							},
+							{ headers: CORS_HEADERS },
+						);
+					}
+				} catch {
+					// fall through cleanly to soft fallback
+				}
 			}
-			const data = await resp.json();
+
 			return Response.json(
-				{ iceServers: data.iceServers ?? [], turnConfigured: true },
-				{ headers: CORS_HEADERS },
+				{ iceServers: [], turnConfigured: false },
+				{ status: 200, headers: CORS_HEADERS },
 			);
 		}
 
