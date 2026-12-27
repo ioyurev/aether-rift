@@ -1,4 +1,4 @@
-const CACHE = "aether-rift-v1";
+const CACHE = "aether-rift-v2";
 
 self.addEventListener("install", (event) => {
 	event.waitUntil(
@@ -36,8 +36,12 @@ self.addEventListener("fetch", (event) => {
 	) {
 		return;
 	}
+	const req =
+		event.request.mode === "navigate"
+			? new Request(event.request, { cache: "no-store" })
+			: event.request;
 	event.respondWith(
-		fetch(event.request)
+		fetch(req)
 			.then((res) => {
 				if (res.ok) {
 					const copy = res.clone();

@@ -157,7 +157,10 @@ export class ChampionOverlay {
 		this.renderAll();
 	}
 
-	open(): void {
+	open(activeSpecId?: string): void {
+		if (activeSpecId && CHAMPIONS[activeSpecId]) {
+			this.selectedSpecId = activeSpecId;
+		}
 		this.renderAll();
 		this.root.hidden = false;
 	}

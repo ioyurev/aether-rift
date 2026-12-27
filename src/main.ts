@@ -522,7 +522,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			}
 			syncMyRoomProfile();
 		},
-		onPickChampion: () => champOverlay.open(),
+		onPickChampion: () => champOverlay.open(selectedSpec ?? "thorn"),
 		onPickLoadout: () => loadoutBar.openModal("keystone"),
 		onLeave: () => {
 			stopRoomSyncTimer();
@@ -789,7 +789,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	const soloLobby = new SoloLobbyPanel(
 		{
 			onStepHero: stepHero,
-			onOpenChampions: () => champOverlay.open(),
+			onOpenChampions: () => champOverlay.open(selectedSpec ?? "thorn"),
 			onSelectRole: (role) => {
 				selectedRole = role;
 				saveLastRole(role);
@@ -868,7 +868,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	});
 	const champBtn = createElement("button", "btn", "Чемпионы");
 	champBtn.type = "button";
-	champBtn.addEventListener("click", () => champOverlay.open());
+	champBtn.addEventListener("click", () =>
+		champOverlay.open(selectedSpec ?? "thorn"),
+	);
 	const statsBtn = createElement("button", "btn", "Статистика");
 	statsBtn.type = "button";
 	statsBtn.addEventListener("click", () => {

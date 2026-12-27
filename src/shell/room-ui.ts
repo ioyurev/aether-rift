@@ -43,8 +43,12 @@ export class RoomWaitingPanel {
 	private readonly shuffleBtn: HTMLButtonElement;
 	private readonly startBtn: HTMLButtonElement;
 	private readonly nickInput: HTMLInputElement;
+	private readonly onPickChampion: () => void;
+	private lastSlotsSig = "";
+	private lastChatSig = "";
 
 	constructor(initialNick: string, callbacks: RoomViewCallbacks) {
+		this.onPickChampion = callbacks.onPickChampion;
 		this.root = document.createElement("section");
 		this.root.className = "hub-modal";
 		this.root.hidden = true;
@@ -262,54 +266,67 @@ export class RoomWaitingPanel {
 			for (const slot of room.slots.filter((s) => s.team === team)) {
 				const btn = document.createElement("button");
 				btn.type = "button";
-				btn.className =
-					slot.peerId === myPeerId ? "room-slot is-me" : "room-slot";
+				const isMe = slot.peerId === myPeerId;
+				btn.className = isMe ? "room-slot is-me" : "room-slot";
 				const spec = getChampionSpec(slot.specId);
 				const label = document.createElement("span");
 				const isHuman = slot.peerId !== null;
 				const pingText = isHuman ? `${slot.pingMs} мс` : "Бот";
 				const readyTag = isHuman ? (slot.ready ? " · Готов" : " · Ждёт") : "";
 				const laneTag = ROLE_LABELS[slot.role] ?? slot.role;
-				label.textContent = `${laneTag} · ${slot.nickname} · ${spec.name} · ${pingText}${readyTag}`;
+				label.textContent = isMe
+					? `${laneTag} · ${slot.nickname} · ${spec.name} (нажмите, чтобы сменить) · ${pingText}${readyTag}`
+					: `${laneTag} · ${slot.nickname} · ${spec.name} · ${pingText}${readyTag}`;
 				btn.append(
 					createIcon(`lane_${slot.role}`, 16),
 					createChampionEmblem(spec, 22),
 					label,
 				);
-				btn.disabled = slot.peerId !== null && slot.peerId !== myPeerId;
+				btn.disabled = slot.peerId !== null && !isMe;
 				if (!slot.peerId) {
 					btn.addEventListener("click", () =>
 						callbacks.onPickSlot(slot.slotId),
 					);
+				} else if (isMe) {
+					btn.addEventListener("click", () => this.onPickChampion());
 				}
 				col.append(btn);
 			}
 			return col;
 		};
 
-		this.teamsEl.replaceChildren(
-			buildCol("blue", "Команда 1 (свободные слоты — боты)"),
-			buildCol("red", "Команда 2 (свободные слоты — боты)"),
-		);
-		const myTeam = mySlot?.team ?? "blue";
-		drawLobbyMinimap(
-			this.mapCanvas,
-			room.slots.map((s) => ({
-				role: s.role,
-				team: s.team,
-				specId: s.specId,
-				isPlayer: s.peerId === myPeerId,
-			})),
-			myTeam,
-		);
+		const slotsSig = `${myPeerId}|${room.slots.map((s) => `${s.slotId}:${s.peerId ?? ""}:${s.nickname}:${s.specId}:${s.ready ? 1 : 0}:${s.pingMs}`).join(";")}`;
+		if (slotsSig !== this.lastSlotsSig) {
+			this.lastSlotsSig = slotsSig;
+			this.teamsEl.replaceChildren(
+				buildCol("blue", "Команда 1 (свободные слоты — боты)"),
+				buildCol("red", "Команда 2 (свободные слоты — боты)"),
+			);
+			const myTeam = mySlot?.team ?? "blue";
+			drawLobbyMinimap(
+				this.mapCanvas,
+				room.slots.map((s) => ({
+					role: s.role,
+					team: s.team,
+					specId: s.specId,
+					isPlayer: s.peerId === myPeerId,
+				})),
+				myTeam,
+			);
+		}
 
-		const chatNodes = room.chat.slice(-12).map((m) => {
-			const row = document.createElement("div");
-			row.className = "room-chat-line";
-			row.textContent = `${m.sender}: ${m.text}`;
-			return row;
-		});
-		this.chatLog.replaceChildren(...chatNodes);
-		this.chatLog.scrollTop = this.chatLog.scrollHeight;
+		const chatSlice = room.chat.slice(-12);
+		const chatSig = chatSlice.map((m) => `${m.id}:${m.text}`).join("|");
+		if (chatSig !== this.lastChatSig) {
+			this.lastChatSig = chatSig;
+			const chatNodes = chatSlice.map((m) => {
+				const row = document.createElement("div");
+				row.className = "room-chat-line";
+				row.textContent = `${m.sender}: ${m.text}`;
+				return row;
+			});
+			this.chatLog.replaceChildren(...chatNodes);
+			this.chatLog.scrollTop = this.chatLog.scrollHeight;
+		}
 	}
 }

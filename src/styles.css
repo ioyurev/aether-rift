@@ -782,6 +782,10 @@ body {
 	flex-shrink: 0;
 }
 
+.room-version-warn[hidden] {
+	display: none;
+}
+
 .room-version-warn {
 	display: flex;
 	align-items: center;
