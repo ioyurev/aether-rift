@@ -27,7 +27,7 @@ import {
 	MAP_WALLS,
 	toClientCoords,
 } from "./core/map";
-import { MultiKillTracker } from "./core/match-meta";
+import { canSurrender, MultiKillTracker } from "./core/match-meta";
 import {
 	buildMatchRecord,
 	computeAggregateStats,
@@ -49,6 +49,7 @@ import {
 	emitSignal,
 	getActiveTeamSignals,
 	getTeamChat,
+	type SignalKind,
 	tickSignals,
 } from "./core/pings";
 import {
@@ -283,6 +284,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		}
 	}
 	let onClientSnapshot: ((buf: ArrayBuffer) => void) | null = null;
+	let onMatchRoomMsg:
+		| ((fromPeer: string, msg: Record<string, unknown>) => void)
+		| null = null;
 
 	const stopPostStartTimer = (): void => {
 		if (postStartTimer !== null) {
@@ -369,6 +373,12 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				isPeerDisconnected: (peerId) => disconnectedPeers.has(peerId),
 				setSnapshotListener: (cb) => {
 					onClientSnapshot = cb;
+				},
+				setMatchRoomListener: (cb) => {
+					onMatchRoomMsg = cb;
+				},
+				sendRoomMsg: (payload, targetPeerId) => {
+					activeTrystero?.sendRoomJson(JSON.stringify(payload), targetPeerId);
 				},
 				getCloseReason: () => netCloseReason,
 				getRttMs: () => netRttMs,
@@ -508,6 +518,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		onLeave: () => {
 			stopRoomSyncTimer();
 			stopPostStartTimer();
+			onMatchRoomMsg = null;
 			remoteInputs.clear();
 			disconnectedPeers.clear();
 			void activeTrystero?.leave();
@@ -613,6 +624,11 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 					} else if (!incoming.started) {
 						renderRoomPanel();
 					}
+				} else if (
+					typeof msg.kind === "string" &&
+					msg.kind.startsWith("match_")
+				) {
+					onMatchRoomMsg?.(fromPeer, msg);
 				} else if (activeLink?.role === "host") {
 					handleHostRoomAction(fromPeer, msg);
 				}
@@ -1023,6 +1039,13 @@ interface P2pRuntime {
 	readonly setSnapshotListener: (
 		cb: ((buf: ArrayBuffer) => void) | null,
 	) => void;
+	readonly setMatchRoomListener?: (
+		cb: ((fromPeer: string, msg: Record<string, unknown>) => void) | null,
+	) => void;
+	readonly sendRoomMsg?: (
+		payload: Record<string, unknown>,
+		targetPeerId?: string,
+	) => void;
 	readonly getCloseReason: () => string | null;
 	readonly getRttMs: () => number | null;
 	readonly getTransportMode?: () => TransportMode;
@@ -1116,13 +1139,24 @@ function startMatch(
 		}
 	};
 
-	const isOnFountain = (): boolean =>
-		player.deadTimer > 0 ||
-		dist(player.pos, FOUNTAINS[player.team].pos) <=
-			FOUNTAINS[player.team].radius + 60;
+	const isChampOnFountain = (c: ChampionState): boolean =>
+		c.deadTimer > 0 ||
+		dist(c.pos, FOUNTAINS[c.team].pos) <= FOUNTAINS[c.team].radius + 60;
+	const isOnFountain = (): boolean => isChampOnFountain(player);
+	const isNetClient = p2p?.link.role === "client";
+	const sendToHost = (payload: Record<string, unknown>): void => {
+		if (isNetClient) {
+			p2p?.sendRoomMsg?.(payload, p2p.hostPeerId);
+		}
+	};
 
 	const buyItem = (item: ItemSpec): void => {
 		if (!isOnFountain() || !canBuyItem(ownedIds, player.gold, item)) {
+			return;
+		}
+		if (isNetClient) {
+			lastBoughtId = item.id;
+			sendToHost({ kind: "match_buy", itemId: item.id });
 			return;
 		}
 		player.gold -= item.cost;
@@ -1133,6 +1167,13 @@ function startMatch(
 
 	const sellItem = (itemId: string): void => {
 		if (!isOnFountain()) {
+			return;
+		}
+		if (isNetClient) {
+			if (ownedIds.includes(itemId)) {
+				lastBoughtId = null;
+				sendToHost({ kind: "match_sell", itemId });
+			}
 			return;
 		}
 		const idx = ownedIds.indexOf(itemId);
@@ -1150,6 +1191,11 @@ function startMatch(
 
 	const undoBuy = (): void => {
 		if (!isOnFountain() || !lastBoughtId) {
+			return;
+		}
+		if (isNetClient) {
+			lastBoughtId = null;
+			sendToHost({ kind: "match_undo" });
 			return;
 		}
 		const idx = ownedIds.indexOf(lastBoughtId);
@@ -1182,9 +1228,14 @@ function startMatch(
 		},
 		onRecallAutoBuy: startRecallAutoBuy,
 		onSwapTrinket: (tr) => {
-			if (isOnFountain()) {
-				swapTrinketOnBase(vision, player.id, tr, state.time);
+			if (!isOnFountain()) {
+				return;
 			}
+			if (isNetClient) {
+				sendToHost({ kind: "match_trinket_swap", trinket: tr });
+				return;
+			}
+			swapTrinketOnBase(vision, player.id, tr, state.time);
 		},
 	});
 
@@ -1253,6 +1304,7 @@ function startMatch(
 			matchSettingsModal.hidden = false;
 		},
 		onRestart: () => {
+			p2p?.setMatchRoomListener?.(null);
 			cancelAnimationFrame(rafId);
 			window.removeEventListener("resize", onResize);
 			mountShell(root, strings);
@@ -1267,6 +1319,10 @@ function startMatch(
 		},
 
 		onSummonRam: () => {
+			if (isNetClient) {
+				sendToHost({ kind: "match_ram" });
+				return;
+			}
 			if (summonVoidRam(world, player, "mid")) {
 				hud.showBanner("Таран Бездны призван на центр!");
 			}
@@ -1297,33 +1353,82 @@ function startMatch(
 				kind === "objective" && dragonPit
 					? dragonPit.pos
 					: { x: player.pos.x, y: player.pos.y };
+			const actorName = getChampionSpec(player.specId).name;
 			emitSignal(
 				signals,
 				player.team,
 				player.id,
-				getChampionSpec(player.specId).name,
+				actorName,
 				kind,
 				targetPos,
 				text,
 				state.time,
 				false,
 			);
+			if (isNetClient) {
+				sendToHost({
+					kind: "match_chat",
+					sigKind: kind,
+					x: Math.round(targetPos.x),
+					y: Math.round(targetPos.y),
+					text,
+				});
+			} else {
+				relayMatchChat(
+					player.id,
+					actorName,
+					player.team,
+					kind,
+					targetPos,
+					text,
+				);
+			}
 		},
 		onSendChat: (text) => {
+			const clean = text.trim().slice(0, 140);
+			if (!clean) {
+				return;
+			}
+			const actorName = getChampionSpec(player.specId).name;
 			emitSignal(
 				signals,
 				player.team,
 				player.id,
-				getChampionSpec(player.specId).name,
+				actorName,
 				"on_my_way",
 				player.pos,
-				text.trim().slice(0, 140),
+				clean,
 				state.time,
 				false,
 			);
+			if (isNetClient) {
+				sendToHost({
+					kind: "match_chat",
+					sigKind: "on_my_way",
+					x: Math.round(player.pos.x),
+					y: Math.round(player.pos.y),
+					text: clean,
+				});
+			} else {
+				relayMatchChat(
+					player.id,
+					actorName,
+					player.team,
+					"on_my_way",
+					player.pos,
+					clean,
+				);
+			}
 		},
 		onOpenRadial: () => radial.open(),
 		onSurrender: () => {
+			if (!canSurrender(state.time)) {
+				return;
+			}
+			if (isNetClient) {
+				sendToHost({ kind: "match_surrender" });
+				return;
+			}
 			state.phase = "ended";
 			state.winner = enemyTeam;
 		},
@@ -1353,16 +1458,36 @@ function startMatch(
 			pcRecall = true;
 		},
 		onPlaceWard: () => {
+			if (isNetClient) {
+				sendToHost({
+					kind: "match_trinket_use",
+					x: Math.round(player.pos.x),
+					y: Math.round(player.pos.y),
+				});
+				return;
+			}
 			if (activateTrinket(vision, player, player.pos, state.time)) {
 				hud.showBanner("Тринкет активирован");
 			}
 		},
 		onUseSweeper: () => {
+			if (isNetClient) {
+				sendToHost({
+					kind: "match_trinket_use",
+					x: Math.round(player.pos.x),
+					y: Math.round(player.pos.y),
+				});
+				return;
+			}
 			if (activateTrinket(vision, player, player.pos, state.time)) {
 				hud.showBanner("Тринкет активирован");
 			}
 		},
 		onSummonRam: () => {
+			if (isNetClient) {
+				sendToHost({ kind: "match_ram" });
+				return;
+			}
 			if (summonVoidRam(world, player, "mid")) {
 				hud.showBanner("Таран Бездны призван на центр!");
 			}
@@ -1489,6 +1614,36 @@ function startMatch(
 	const remotePeers: readonly RemotePeerBinding[] =
 		p2p?.link.role === "host" ? p2p.remotePeers : [];
 	const syncedOwnedItems: Record<string, string[]> = {};
+	const lastBoughtByChamp = new Map<string, string>();
+	const relayMatchChat = (
+		actorId: string,
+		actorName: string,
+		msgTeam: Team,
+		sigKind: SignalKind,
+		pos: { readonly x: number; readonly y: number },
+		text: string,
+	): void => {
+		if (p2p?.link.role !== "host" || !p2p.sendRoomMsg) {
+			return;
+		}
+		for (const rp of remotePeers) {
+			if (rp.team === msgTeam && !p2p.isPeerDisconnected(rp.peerId)) {
+				p2p.sendRoomMsg(
+					{
+						kind: "match_chat_relay",
+						actorId,
+						actorName,
+						team: msgTeam,
+						sigKind,
+						x: Math.round(pos.x),
+						y: Math.round(pos.y),
+						text,
+					},
+					rp.peerId,
+				);
+			}
+		}
+	};
 	let netSeq = 0;
 	let netSendAcc = 0;
 	const lastRemoteInputs = new Map<string, ClientInputPacket>();
@@ -1505,6 +1660,123 @@ function startMatch(
 				}
 			} catch {
 				// ignore malformed snapshot
+			}
+		});
+		p2p.setMatchRoomListener?.((_fromPeer, msg) => {
+			if (msg.kind !== "match_chat_relay") {
+				return;
+			}
+			const msgTeam: Team = msg.team === "red" ? "red" : "blue";
+			if (msgTeam !== player.team) {
+				return;
+			}
+			emitSignal(
+				signals,
+				msgTeam,
+				String(msg.actorId ?? ""),
+				String(msg.actorName ?? "Союзник"),
+				(msg.sigKind as SignalKind) ?? "on_my_way",
+				{ x: Number(msg.x ?? 0), y: Number(msg.y ?? 0) },
+				String(msg.text ?? "").slice(0, 140),
+				state.time,
+				false,
+			);
+		});
+	} else if (p2p?.link.role === "host") {
+		p2p.setMatchRoomListener?.((fromPeer, msg) => {
+			const binding = remotePeers.find((rp) => rp.peerId === fromPeer);
+			if (!binding) {
+				return;
+			}
+			const champ = state.champions.find((c) => c.id === binding.slotId);
+			if (!champ) {
+				return;
+			}
+			const owned = syncedOwnedItems[champ.id] ?? [];
+			syncedOwnedItems[champ.id] = owned;
+			if (msg.kind === "match_buy" && typeof msg.itemId === "string") {
+				try {
+					const item = getItemSpec(msg.itemId);
+					if (isChampOnFountain(champ) && canBuyItem(owned, champ.gold, item)) {
+						champ.gold -= item.cost;
+						owned.push(item.id);
+						lastBoughtByChamp.set(champ.id, item.id);
+						syncOwnedItemEffects(champ, owned, item, 1);
+					}
+				} catch {
+					// ignore invalid item id
+				}
+			} else if (msg.kind === "match_sell" && typeof msg.itemId === "string") {
+				if (isChampOnFountain(champ)) {
+					const idx = owned.indexOf(msg.itemId);
+					if (idx >= 0) {
+						const item = getItemSpec(msg.itemId);
+						owned.splice(idx, 1);
+						champ.gold += Math.round(item.cost * 0.7);
+						syncOwnedItemEffects(champ, owned, item, -1);
+						if (lastBoughtByChamp.get(champ.id) === item.id) {
+							lastBoughtByChamp.delete(champ.id);
+						}
+					}
+				}
+			} else if (msg.kind === "match_undo") {
+				const lastId = lastBoughtByChamp.get(champ.id);
+				if (isChampOnFountain(champ) && lastId) {
+					const idx = owned.indexOf(lastId);
+					if (idx >= 0) {
+						const item = getItemSpec(lastId);
+						owned.splice(idx, 1);
+						champ.gold += item.cost;
+						syncOwnedItemEffects(champ, owned, item, -1);
+						lastBoughtByChamp.delete(champ.id);
+					}
+				}
+			} else if (
+				msg.kind === "match_trinket_swap" &&
+				(msg.trinket === "ward" ||
+					msg.trinket === "control_ward" ||
+					msg.trinket === "sweeper")
+			) {
+				if (isChampOnFountain(champ)) {
+					swapTrinketOnBase(vision, champ.id, msg.trinket, state.time);
+				}
+			} else if (msg.kind === "match_trinket_use") {
+				activateTrinket(
+					vision,
+					champ,
+					{ x: Number(msg.x ?? champ.pos.x), y: Number(msg.y ?? champ.pos.y) },
+					state.time,
+				);
+			} else if (msg.kind === "match_ram") {
+				summonVoidRam(world, champ, "mid");
+			} else if (msg.kind === "match_chat") {
+				const clean = String(msg.text ?? "")
+					.trim()
+					.slice(0, 140);
+				if (!clean) {
+					return;
+				}
+				const actorName = getChampionSpec(champ.specId).name;
+				const sigKind = (msg.sigKind as SignalKind) ?? "on_my_way";
+				const pos = {
+					x: Number(msg.x ?? champ.pos.x),
+					y: Number(msg.y ?? champ.pos.y),
+				};
+				emitSignal(
+					signals,
+					champ.team,
+					champ.id,
+					actorName,
+					sigKind,
+					pos,
+					clean,
+					state.time,
+					false,
+				);
+				relayMatchChat(champ.id, actorName, champ.team, sigKind, pos, clean);
+			} else if (msg.kind === "match_surrender" && canSurrender(state.time)) {
+				state.phase = "ended";
+				state.winner = champ.team === "blue" ? "red" : "blue";
 			}
 		});
 	}
@@ -1536,11 +1808,23 @@ function startMatch(
 				player.path = [];
 			}
 			const tPos = m.trinketPos ?? d.wardPos;
-			if (tPos && activateTrinket(vision, player, tPos, state.time)) {
-				hud.showBanner("Тринкет активирован");
+			if (tPos) {
+				if (isNetClient) {
+					sendToHost({
+						kind: "match_trinket_use",
+						x: Math.round(tPos.x),
+						y: Math.round(tPos.y),
+					});
+				} else if (activateTrinket(vision, player, tPos, state.time)) {
+					hud.showBanner("Тринкет активирован");
+				}
 			}
-			if (d.summonRam && summonVoidRam(world, player, "mid")) {
-				hud.showBanner("Таран Бездны призван на центр!");
+			if (d.summonRam) {
+				if (isNetClient) {
+					sendToHost({ kind: "match_ram" });
+				} else if (summonVoidRam(world, player, "mid")) {
+					hud.showBanner("Таран Бездны призван на центр!");
+				}
 			}
 			const cmd: PlayerCommand = {
 				championId: player.id,
