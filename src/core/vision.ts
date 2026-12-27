@@ -79,7 +79,10 @@ export function tickVision(vision: VisionState, dt: number): void {
 	vision.extraSources = vision.extraSources.filter((s) => s.remaining > 0);
 }
 
-function isInBush(pos: Vec2, bushes: readonly BushZone[]): BushZone | null {
+export function isInBush(
+	pos: Vec2,
+	bushes: readonly BushZone[],
+): BushZone | null {
 	for (const b of bushes) {
 		if (dist(pos, { x: b.x, y: b.y }) <= b.radius) {
 			return b;

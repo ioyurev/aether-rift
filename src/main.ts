@@ -14,7 +14,13 @@ import {
 	stepWorld,
 	summonVoidRam,
 } from "./core/jungle";
-import { dist, FOUNTAINS, MAP_WALLS, toClientCoords } from "./core/map";
+import {
+	dist,
+	FOUNTAINS,
+	MAP_BUSHES,
+	MAP_WALLS,
+	toClientCoords,
+} from "./core/map";
 import { MultiKillTracker } from "./core/match-meta";
 import {
 	buildMatchRecord,
@@ -62,7 +68,11 @@ import type {
 	SummonerSpellId,
 	Team,
 } from "./core/types";
-import { createVisionState, tickVision } from "./core/vision";
+import {
+	createVisionState,
+	filterVisibleForTeam,
+	tickVision,
+} from "./core/vision";
 import { CHAMPION_LORE, MONSTER_LORE, WORLD_MYTH } from "./i18n/lore";
 import { RU_STRINGS, type UiStrings } from "./i18n/ru";
 import { GameAudio } from "./shell/audio";
@@ -1030,6 +1040,15 @@ function startMatch(
 					(spectateIdx + delta + aliveAllies.length) % aliveAllies.length;
 			}
 		},
+		onSpectateSelect: (champId) => {
+			const aliveAllies = state.champions.filter(
+				(c) => c.team === player.team && c.id !== player.id && c.deadTimer <= 0,
+			);
+			const foundIdx = aliveAllies.findIndex((c) => c.id === champId);
+			if (foundIdx >= 0) {
+				spectateIdx = foundIdx;
+			}
+		},
 		onEmitPing: (kind, text) => {
 			appAudio.unlock();
 			appAudio.playPing();
@@ -1529,6 +1548,14 @@ function startMatch(
 			hasRamCharge,
 			world,
 			spectateName,
+			new Set(
+				filterVisibleForTeam(
+					state,
+					vision,
+					player.team,
+					MAP_BUSHES,
+				).champions.map((c) => c.id),
+			),
 		);
 		pcDock.update(player, ownedIds, advice, onFountainNow, world);
 		shop.update(

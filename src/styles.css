@@ -826,6 +826,79 @@ body {
 	display: none;
 }
 
+.roster-strip {
+	position: absolute;
+	top: 46px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 29;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 6px;
+	border-radius: 999px;
+	background: rgba(13, 19, 28, 0.78);
+	border: 1px solid #2d3d52;
+	pointer-events: auto;
+}
+
+.roster-portrait {
+	position: relative;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 6px;
+	border: 1.5px solid #4ea8de;
+	background: #101722;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	cursor: pointer;
+}
+
+.roster-portrait.is-enemy {
+	border-color: #e06c75;
+}
+
+.roster-portrait.is-fog {
+	opacity: 0.45;
+	filter: grayscale(0.6);
+}
+
+.roster-portrait.is-dead {
+	opacity: 0.55;
+	filter: grayscale(1);
+	border-color: #6b7785;
+}
+
+.roster-badge {
+	position: absolute;
+	inset: 0;
+	background: rgba(8, 12, 18, 0.62);
+	color: #fff3c4;
+	font-size: 11px;
+	font-weight: 700;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.roster-hp {
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	height: 3px;
+	background: #4fd18b;
+}
+
+.roster-sep {
+	font-size: 10px;
+	font-weight: 700;
+	color: #8fa3bd;
+	padding: 0 3px;
+}
+
 .spectate-bar {
 	position: absolute;
 	top: 86px;

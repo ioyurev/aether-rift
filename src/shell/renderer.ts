@@ -15,6 +15,7 @@ import type { ChampionState, GameState, Team, Vec2 } from "../core/types";
 import {
 	filterVisibleForTeam,
 	isChampionVisibleToTeam,
+	isInBush,
 	type VisionState,
 } from "../core/vision";
 import {
@@ -609,20 +610,89 @@ export class ArenaRenderer {
 		ctx.drawImage(this.staticMap, 0, 0, MAP_SIZE, MAP_SIZE);
 		ctx.restore();
 
-		// Team-relative fountains: allies always blue, enemies always red
+		// Decorated sanctuary fountains and base plazas (relative blue/red)
 		for (const team of ["blue", "red"] as const) {
 			const f = FOUNTAINS[team];
 			const fp = toClientCoords(f.pos, viewerTeam);
 			const isAlly = team === viewerTeam;
-			ctx.fillStyle = isAlly
-				? "rgba(56, 152, 240, 0.2)"
-				: "rgba(232, 86, 86, 0.2)";
+			const accent = isAlly ? "#5cc4ff" : "#ff7e88";
+			ctx.save();
+			ctx.translate(fp.x, fp.y);
+
+			// Stepped octagonal stone courtyard
+			ctx.fillStyle = "#192332";
+			ctx.strokeStyle = isAlly
+				? "rgba(92, 196, 255, 0.5)"
+				: "rgba(255, 126, 136, 0.5)";
+			ctx.lineWidth = 8;
 			ctx.beginPath();
-			ctx.arc(fp.x, fp.y, f.radius, 0, Math.PI * 2);
+			for (let i = 0; i < 8; i += 1) {
+				const a = (i * Math.PI * 2) / 8 + Math.PI / 8;
+				const r = f.radius * 1.38;
+				if (i === 0) {
+					ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+				} else {
+					ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+				}
+			}
+			ctx.closePath();
 			ctx.fill();
-			ctx.strokeStyle = isAlly ? "#4ea8de" : "#e06c75";
-			ctx.lineWidth = 10;
 			ctx.stroke();
+
+			// Inner radiant ether basin
+			const grad = ctx.createRadialGradient(0, 0, 18, 0, 0, f.radius);
+			grad.addColorStop(
+				0,
+				isAlly ? "rgba(120, 224, 255, 0.55)" : "rgba(255, 120, 136, 0.5)",
+			);
+			grad.addColorStop(
+				0.65,
+				isAlly ? "rgba(42, 124, 200, 0.25)" : "rgba(196, 62, 74, 0.22)",
+			);
+			grad.addColorStop(1, "rgba(16, 24, 36, 0.05)");
+			ctx.fillStyle = grad;
+			ctx.beginPath();
+			ctx.arc(0, 0, f.radius, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.strokeStyle = accent;
+			ctx.lineWidth = 7;
+			ctx.stroke();
+
+			// Rotating rune circle
+			ctx.strokeStyle = isAlly
+				? "rgba(166, 232, 255, 0.45)"
+				: "rgba(255, 174, 182, 0.4)";
+			ctx.lineWidth = 3;
+			ctx.setLineDash([22, 18]);
+			ctx.beginPath();
+			ctx.arc(
+				0,
+				0,
+				f.radius * 0.66,
+				this.animTime * 0.25,
+				this.animTime * 0.25 + Math.PI * 2,
+			);
+			ctx.stroke();
+			ctx.setLineDash([]);
+
+			// 4 crystal obelisks around sanctuary rim
+			for (let i = 0; i < 4; i += 1) {
+				const a = (i * Math.PI) / 2 + Math.PI / 4;
+				const ox = Math.cos(a) * (f.radius * 1.12);
+				const oy = Math.sin(a) * (f.radius * 1.12);
+				ctx.fillStyle = "#223044";
+				ctx.strokeStyle = accent;
+				ctx.lineWidth = 3;
+				ctx.beginPath();
+				ctx.arc(ox, oy, 22, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.stroke();
+				ctx.fillStyle = "#f2f8ff";
+				ctx.beginPath();
+				ctx.arc(ox, oy, 7, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.restore();
 		}
 
 		// Subtle animated river shimmer
@@ -949,8 +1019,20 @@ export class ArenaRenderer {
 			const p = toClientCoords(smoothW, viewerTeam);
 			const isPlayer = c.id === player.id;
 			const isAlly = c.team === viewerTeam;
+			const inBush = Boolean(isInBush(c.pos, MAP_BUSHES));
 			const f =
 				viewerTeam === "red" ? { x: -c.facing.x, y: -c.facing.y } : c.facing;
+			ctx.save();
+			if (inBush) {
+				ctx.globalAlpha = 0.56;
+				ctx.strokeStyle = "rgba(86, 214, 152, 0.72)";
+				ctx.lineWidth = 3;
+				ctx.setLineDash([7, 5]);
+				ctx.beginPath();
+				ctx.arc(p.x, p.y, c.radius + 11, 0, Math.PI * 2);
+				ctx.stroke();
+				ctx.setLineDash([]);
+			}
 			drawChampionUnit(
 				ctx,
 				c,
@@ -962,6 +1044,7 @@ export class ArenaRenderer {
 				this.animTime,
 				this.hitFlash.get(c.id) ?? 0,
 			);
+			ctx.restore();
 
 			if (lockedTargetId === c.id) {
 				ctx.save();

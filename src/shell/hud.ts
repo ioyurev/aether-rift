@@ -7,6 +7,7 @@ import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
 import { FACTIONS_LORE } from "../i18n/lore";
 import { renderBuffsStrip } from "./buffs-ui";
+import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
 import { setTooltip } from "./tooltip";
@@ -21,6 +22,7 @@ interface HudCallbacks {
 	readonly onQuickBuy: (item: ItemSpec) => void;
 	readonly onSummonRam: () => void;
 	readonly onSpectateStep: (delta: number) => void;
+	readonly onSpectateSelect: (champId: string) => void;
 	readonly onEmitPing: (kind: SignalKind, text: string) => void;
 	readonly onSurrender: () => void;
 }
@@ -32,6 +34,8 @@ export class MatchHud {
 	private readonly buffsEl: HTMLDivElement;
 	private readonly spectateBar: HTMLDivElement;
 	private readonly spectateLabel: HTMLSpanElement;
+	private readonly rosterStrip: HTMLDivElement;
+	private readonly onSpectateSelect: (champId: string) => void;
 	private bannerUntilMs = 0;
 	private readonly ramBtn: HTMLButtonElement;
 	private readonly quickBuyBtn: HTMLButtonElement;
@@ -265,10 +269,14 @@ export class MatchHud {
 		nextSpec.textContent = "›";
 		nextSpec.addEventListener("click", () => callbacks.onSpectateStep(1));
 		this.spectateBar.append(prevSpec, this.spectateLabel, nextSpec);
+		this.onSpectateSelect = callbacks.onSpectateSelect;
+		this.rosterStrip = document.createElement("div");
+		this.rosterStrip.className = "roster-strip";
 		this.chatFeed = document.createElement("div");
 		this.chatFeed.className = "chat-feed";
 		this.root.append(
 			top,
+			this.rosterStrip,
 			this.bannerEl,
 			this.spectateBar,
 			this.buffsEl,
@@ -319,7 +327,68 @@ export class MatchHud {
 		hasRamCharge = false,
 		world?: WorldState,
 		spectateName: string | null = null,
+		visibleChampIds: ReadonlySet<string> = new Set(),
 	): void {
+		const buildPortrait = (c: ChampionState): HTMLButtonElement => {
+			const isAlly = c.team === player.team;
+			const isDead = c.deadTimer > 0;
+			const isVisible = isAlly || visibleChampIds.has(c.id);
+			const spec = getChampionSpec(c.specId);
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.className = isDead
+				? "roster-portrait is-dead"
+				: isAlly
+					? "roster-portrait is-ally"
+					: isVisible
+						? "roster-portrait is-enemy"
+						: "roster-portrait is-enemy is-fog";
+			btn.append(createChampionEmblem(spec, 22));
+			if (isDead) {
+				const t = document.createElement("span");
+				t.className = "roster-badge";
+				t.textContent = String(Math.ceil(c.deadTimer));
+				btn.append(t);
+			} else if (!isVisible) {
+				const q = document.createElement("span");
+				q.className = "roster-badge";
+				q.textContent = "?";
+				btn.append(q);
+			}
+			if (isAlly && !isDead) {
+				const hp = document.createElement("span");
+				hp.className = "roster-hp";
+				hp.style.width = `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%`;
+				btn.append(hp);
+				btn.addEventListener("click", () => {
+					if (player.deadTimer > 0 && c.id !== player.id) {
+						this.onSpectateSelect(c.id);
+					}
+				});
+			}
+			setTooltip(
+				btn,
+				spec.name,
+				isDead
+					? `Возрождение через ${Math.ceil(c.deadTimer)} с`
+					: isVisible
+						? `${Math.round(c.hp)}/${Math.round(c.maxHp)} HP`
+						: "Скрыт в тумане войны",
+				isAlly ? FACTIONS_LORE.ally : FACTIONS_LORE.enemy,
+			);
+			return btn;
+		};
+		const allies = state.champions
+			.filter((c) => c.team === player.team)
+			.map(buildPortrait);
+		const enemies = state.champions
+			.filter((c) => c.team !== player.team)
+			.map(buildPortrait);
+		const sep = document.createElement("span");
+		sep.className = "roster-sep";
+		sep.textContent = "VS";
+		this.rosterStrip.replaceChildren(...allies, sep, ...enemies);
+
 		this.spectateBar.hidden = player.deadTimer <= 0 || !spectateName;
 		if (!this.spectateBar.hidden && spectateName) {
 			this.spectateLabel.textContent = `ВЫ ПОГИБЛИ · ${Math.ceil(player.deadTimer)} с · Следить: ${spectateName} (магазин и + доступны)`;

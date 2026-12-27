@@ -36,6 +36,7 @@ export class DesktopInputController {
 	private minimapDragging = false;
 	private lastHeldEmit = 0;
 	private lastTeam: ChampionState["team"] = "blue";
+	private lastDead = false;
 	private readonly renderer: ArenaRenderer;
 	private readonly onToggleTab: () => void;
 	private readonly onToggleShop: () => void;
@@ -79,6 +80,9 @@ export class DesktopInputController {
 				if (this.heldCastSlot || this.heldFlash) {
 					this.heldCastSlot = null;
 					this.heldFlash = false;
+					return;
+				}
+				if (this.lastDead) {
 					return;
 				}
 				const mm = this.renderer.minimapToWorld(
@@ -241,8 +245,13 @@ export class DesktopInputController {
 
 	consume(player: ChampionState): DesktopInputResult {
 		this.lastTeam = player.team;
+		this.lastDead = player.deadTimer > 0;
 		const now = performance.now();
-		if (
+		if (this.lastDead) {
+			this.rightHeld = false;
+			this.pendingMove = null;
+			this.pendingMoveWorld = null;
+		} else if (
 			this.rightHeld &&
 			!this.pendingMove &&
 			!this.pendingMoveWorld &&
@@ -251,16 +260,17 @@ export class DesktopInputController {
 			this.pendingMove = { ...this.cursorScreen };
 			this.lastHeldEmit = now;
 		}
-		const moveTarget =
-			this.pendingMoveWorld ??
-			(this.pendingMove
-				? this.renderer.screenToWorld(
-						this.pendingMove.x,
-						this.pendingMove.y,
-						player.team,
-					)
-				: undefined);
-		if (moveTarget && this.pendingMove) {
+		const moveTarget = this.lastDead
+			? undefined
+			: (this.pendingMoveWorld ??
+				(this.pendingMove
+					? this.renderer.screenToWorld(
+							this.pendingMove.x,
+							this.pendingMove.y,
+							player.team,
+						)
+					: undefined));
+		if (moveTarget && this.pendingMove && !this.lastDead) {
 			this.renderer.spawnClickMarker(moveTarget);
 		}
 		this.pendingMoveWorld = null;
