@@ -2,10 +2,10 @@ import { getChampionSpec, SUMMONER_SPELLS } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, type ItemSpec } from "../core/items";
 import type { WorldState } from "../core/jungle";
-import { toWorldDir } from "../core/map";
+
 import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
-import type { ChampionState, GameState, Vec2 } from "../core/types";
+import type { ChampionState, GameState } from "../core/types";
 import type { VisionState } from "../core/vision";
 import {
 	ABILITY_DESCRIPTIONS,
@@ -17,7 +17,7 @@ import { renderBuffsStrip } from "./buffs-ui";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
-import type { AimPreview } from "./renderer";
+
 import { setTooltip } from "./tooltip";
 
 interface HudCallbacks {
@@ -28,12 +28,12 @@ interface HudCallbacks {
 	readonly onRestart: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
-	readonly onPlaceWardAt: (offsetWorld: Vec2) => void;
-	readonly onUseSweeper: () => void;
 	readonly onSummonRam: () => void;
 	readonly onSpectateStep: (delta: number) => void;
 	readonly onSpectateSelect: (champId: string) => void;
 	readonly onEmitPing: (kind: SignalKind, text: string) => void;
+	readonly onSendChat: (text: string) => void;
+	readonly onOpenRadial: () => void;
 	readonly onSurrender: () => void;
 }
 
@@ -47,16 +47,6 @@ export class MatchHud {
 	private readonly rosterStrip: HTMLDivElement;
 	private readonly onSpectateSelect: (champId: string) => void;
 	private bannerUntilMs = 0;
-	private readonly wardBtn: HTMLButtonElement;
-	private readonly sweepBtn: HTMLButtonElement;
-	private wardDrag: {
-		pointerId: number;
-		origin: Vec2;
-		dirClient: Vec2;
-		distFactor: number;
-		cancelled: boolean;
-	} | null = null;
-	private lastTeam: ChampionState["team"] = "blue";
 	private readonly ramBtn: HTMLButtonElement;
 	private readonly quickBuyBtn: HTMLButtonElement;
 	private readonly invRow: HTMLDivElement;
@@ -86,13 +76,16 @@ export class MatchHud {
 		top.className = "hud-top";
 		this.scoreEl = document.createElement("span");
 		this.timeEl = document.createElement("span");
-		this.kdaEl = document.createElement("span");
-		this.goldEl = document.createElement("span");
-		this.goldEl.className = "gold-pill";
-
 		this.epicEl = document.createElement("span");
 		this.epicEl.className = "hint-line";
 		this.epicEl.textContent = "Др 0:0";
+		top.append(this.scoreEl, this.timeEl, this.epicEl);
+
+		const utilCorner = document.createElement("div");
+		utilCorner.className = "hud-util-corner";
+		this.kdaEl = document.createElement("span");
+		this.goldEl = document.createElement("span");
+		this.goldEl.className = "gold-pill";
 		this.netEl = document.createElement("span");
 		this.netEl.className = "net-pill is-good";
 		this.netEl.textContent = "0 мс";
@@ -119,7 +112,7 @@ export class MatchHud {
 		setTooltip(
 			skillsBtn,
 			"Описания умений и заклинаний",
-			"Показать подробные описания всех умений текущего героя (удобно на смартфоне).",
+			"Показать подробные описания всех умений текущего героя.",
 		);
 		skillsBtn.addEventListener("click", () => {
 			this.skillsModal.hidden = !this.skillsModal.hidden;
@@ -143,12 +136,9 @@ export class MatchHud {
 			"Развернуть или свернуть полноэкранный режим.",
 		);
 		setTooltip(this.netEl, "Задержка (пинг)", "Время отклика до хоста матча.");
-		top.append(
-			this.scoreEl,
-			this.timeEl,
+		utilCorner.append(
 			this.kdaEl,
 			this.goldEl,
-			this.epicEl,
 			this.netEl,
 			muteBtn,
 			settingsBtn,
@@ -222,10 +212,39 @@ export class MatchHud {
 		shopBar.append(shopBtn, this.quickBuyBtn, this.ramBtn);
 
 		const commBar = document.createElement("div");
-		commBar.className = "comm-bar";
+		commBar.className = "mob-comm-left";
 		const phraseMenu = document.createElement("div");
 		phraseMenu.className = "phrase-menu";
 		phraseMenu.hidden = true;
+		const mobChatRow = document.createElement("div");
+		mobChatRow.className = "room-chat-form";
+		const mobChatInput = document.createElement("input");
+		mobChatInput.id = "mob-chat-input";
+		mobChatInput.name = "mobChat";
+		mobChatInput.type = "text";
+		mobChatInput.className = "room-input room-chat-input";
+		mobChatInput.maxLength = 140;
+		mobChatInput.placeholder = "Сообщение команде...";
+		const mobSendBtn = document.createElement("button");
+		mobSendBtn.type = "button";
+		mobSendBtn.className = "phrase-btn";
+		mobSendBtn.textContent = "ОК";
+		const sendMob = (): void => {
+			if (mobChatInput.value.trim()) {
+				callbacks.onSendChat(mobChatInput.value);
+				mobChatInput.value = "";
+				phraseMenu.hidden = true;
+			}
+		};
+		mobSendBtn.addEventListener("click", sendMob);
+		mobChatInput.addEventListener("keydown", (e) => {
+			if (e.key === "Enter") {
+				e.preventDefault();
+				sendMob();
+			}
+		});
+		mobChatRow.append(mobChatInput, mobSendBtn);
+		phraseMenu.append(mobChatRow);
 		for (const p of QUICK_PHRASES) {
 			const b = document.createElement("button");
 			b.type = "button";
@@ -237,102 +256,25 @@ export class MatchHud {
 			});
 			phraseMenu.append(b);
 		}
-		const pingSpecs: ReadonlyArray<{
-			readonly kind: SignalKind;
-			readonly label: string;
-			readonly text: string;
-		}> = [
-			{ kind: "engage", label: "Атака", text: "В атаку!" },
-			{ kind: "danger", label: "Опасно", text: "Опасность!" },
-			{ kind: "on_my_way", label: "В пути", text: "В пути!" },
-		];
-		for (const ps of pingSpecs) {
-			const b = document.createElement("button");
-			b.type = "button";
-			b.className = "hud-chip-btn";
-			b.append(createIcon("ping", 14), document.createTextNode(` ${ps.label}`));
-			b.addEventListener("click", () => callbacks.onEmitPing(ps.kind, ps.text));
-			commBar.append(b);
-		}
-		this.wardBtn = document.createElement("button");
-		this.wardBtn.type = "button";
-		this.wardBtn.className = "hud-chip-btn";
-		this.wardBtn.style.touchAction = "none";
-		this.wardBtn.append(
-			createIcon("ward", 14),
-			document.createTextNode(" Вард (2)"),
-		);
-		setTooltip(
-			this.wardBtn,
-			"Вард (4)",
-			"Удерживайте и оттяните, чтобы выбрать место установки (до 420 ед.); отпустите — поставить.",
-		);
-		this.wardBtn.addEventListener("pointerdown", (e) => {
-			if (this.wardBtn.disabled) {
-				return;
-			}
-			e.stopPropagation();
-			this.wardBtn.setPointerCapture(e.pointerId);
-			this.wardDrag = {
-				pointerId: e.pointerId,
-				origin: { x: e.clientX, y: e.clientY },
-				dirClient: { x: 0, y: 0 },
-				distFactor: 0,
-				cancelled: false,
-			};
-		});
-		this.wardBtn.addEventListener("pointermove", (e) => {
-			if (!this.wardDrag || this.wardDrag.pointerId !== e.pointerId) {
-				return;
-			}
-			const dx = e.clientX - this.wardDrag.origin.x;
-			const dy = e.clientY - this.wardDrag.origin.y;
-			const d = Math.hypot(dx, dy);
-			if (d > 8) {
-				this.wardDrag.dirClient = { x: dx / d, y: dy / d };
-				this.wardDrag.distFactor = Math.min(1, d / 75);
-			} else {
-				this.wardDrag.distFactor = 0;
-			}
-			this.wardDrag.cancelled = d > 170;
-		});
-		const endWardDrag = (e: PointerEvent): void => {
-			if (!this.wardDrag || this.wardDrag.pointerId !== e.pointerId) {
-				return;
-			}
-			const drag = this.wardDrag;
-			this.wardDrag = null;
-			if (!drag.cancelled) {
-				const wDir = toWorldDir(drag.dirClient, this.lastTeam);
-				const dist = 420 * drag.distFactor;
-				callbacks.onPlaceWardAt({ x: wDir.x * dist, y: wDir.y * dist });
-			}
-		};
-		this.wardBtn.addEventListener("pointerup", endWardDrag);
-		this.wardBtn.addEventListener("pointercancel", endWardDrag);
-
-		this.sweepBtn = document.createElement("button");
-		this.sweepBtn.type = "button";
-		this.sweepBtn.className = "hud-chip-btn";
-		this.sweepBtn.append(
-			createIcon("sweeper", 14),
-			document.createTextNode(" Сканер"),
-		);
-		setTooltip(
-			this.sweepBtn,
-			"Антивард (5)",
-			"Сканирует радиус 480 и уничтожает вражеские варды (+30g).",
-		);
-		this.sweepBtn.addEventListener("click", () => callbacks.onUseSweeper());
-
 		const chatBtn = document.createElement("button");
 		chatBtn.type = "button";
 		chatBtn.className = "hud-chip-btn";
-		chatBtn.append(createIcon("chat", 14), document.createTextNode(" Фразы"));
+		chatBtn.append(createIcon("chat", 15), document.createTextNode(" Чат"));
 		chatBtn.addEventListener("click", () => {
 			phraseMenu.hidden = !phraseMenu.hidden;
+			if (!phraseMenu.hidden) {
+				mobChatInput.focus();
+			}
 		});
-		commBar.append(this.wardBtn, this.sweepBtn, chatBtn, phraseMenu);
+		const pingBtn = document.createElement("button");
+		pingBtn.type = "button";
+		pingBtn.className = "hud-chip-btn";
+		pingBtn.append(createIcon("ping", 15), document.createTextNode(" Пинг"));
+		pingBtn.addEventListener("pointerdown", (e) => {
+			e.stopPropagation();
+			callbacks.onOpenRadial();
+		});
+		commBar.append(chatBtn, pingBtn, phraseMenu);
 
 		this.skillsModal = document.createElement("section");
 		this.skillsModal.className = "hub-modal";
@@ -410,6 +352,7 @@ export class MatchHud {
 		this.chatFeed.className = "chat-feed";
 		this.root.append(
 			top,
+			utilCorner,
 			this.rosterStrip,
 			this.bannerEl,
 			this.spectateBar,
@@ -448,28 +391,6 @@ export class MatchHud {
 		this.scoreboard.hidden = !this.scoreboard.hidden;
 	}
 
-	peekWardAim(): AimPreview {
-		if (!this.wardDrag) {
-			return {
-				active: false,
-				dir: { x: 0, y: 0 },
-				range: 0,
-				radius: 0,
-				cancelled: false,
-			};
-		}
-		return {
-			active: true,
-			dir: this.wardDrag.dirClient,
-			range: 420,
-			radius: 560,
-			cancelled: this.wardDrag.cancelled,
-			shape: "circle",
-			distFactor: this.wardDrag.distFactor,
-			isWard: true,
-		};
-	}
-
 	update(
 		state: GameState,
 		player: ChampionState,
@@ -487,25 +408,8 @@ export class MatchHud {
 		visibleChampIds: ReadonlySet<string> = new Set(),
 		vision?: VisionState,
 	): void {
-		this.lastTeam = player.team;
-		if (vision) {
-			const wc = vision.wardCharges[player.id] ?? { charges: 2, recharge: 0 };
-			const scd = vision.sweeperCd[player.id] ?? 0;
-			this.wardBtn.disabled = player.deadTimer > 0 || wc.charges <= 0;
-			this.wardBtn.replaceChildren(
-				createIcon("ward", 14),
-				document.createTextNode(
-					wc.charges > 0
-						? ` Вард (${wc.charges})`
-						: ` Вард ${Math.ceil(wc.recharge)}с`,
-				),
-			);
-			this.sweepBtn.disabled = player.deadTimer > 0 || scd > 0.05;
-			this.sweepBtn.replaceChildren(
-				createIcon("sweeper", 14),
-				document.createTextNode(scd > 0.05 ? ` ${Math.ceil(scd)}с` : " Сканер"),
-			);
-		}
+		const _unusedVision = vision;
+		void _unusedVision;
 		const buildPortrait = (c: ChampionState): HTMLButtonElement => {
 			const isAlly = c.team === player.team;
 			const isDead = c.deadTimer > 0;
@@ -555,16 +459,21 @@ export class MatchHud {
 			);
 			return btn;
 		};
-		const allies = state.champions
-			.filter((c) => c.team === player.team)
-			.map(buildPortrait);
-		const enemies = state.champions
-			.filter((c) => c.team !== player.team)
-			.map(buildPortrait);
-		const sep = document.createElement("span");
-		sep.className = "roster-sep";
-		sep.textContent = "VS";
-		this.rosterStrip.replaceChildren(...allies, sep, ...enemies);
+		const allyRow = document.createElement("div");
+		allyRow.className = "roster-row";
+		allyRow.append(
+			...state.champions
+				.filter((c) => c.team === player.team)
+				.map(buildPortrait),
+		);
+		const enemyRow = document.createElement("div");
+		enemyRow.className = "roster-row";
+		enemyRow.append(
+			...state.champions
+				.filter((c) => c.team !== player.team)
+				.map(buildPortrait),
+		);
+		this.rosterStrip.replaceChildren(allyRow, enemyRow);
 
 		this.spectateBar.hidden = player.deadTimer <= 0 || !spectateName;
 		if (!this.spectateBar.hidden && spectateName) {

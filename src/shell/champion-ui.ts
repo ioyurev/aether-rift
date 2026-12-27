@@ -7,6 +7,7 @@ import {
 	PASSIVE_DESCRIPTIONS,
 } from "../i18n/lore";
 import { createAbilityIcon } from "./ability-icons";
+import { createIcon } from "./icons";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -167,7 +168,11 @@ export class ChampionOverlay {
 			b.className =
 				spec.id === this.selectedSpecId ? "champ-tile is-active" : "champ-tile";
 			const label = document.createElement("span");
-			label.textContent = spec.name;
+			label.className = "item-head-row";
+			label.append(
+				createIcon(`lane_${spec.role}`, 13),
+				document.createTextNode(spec.name),
+			);
 			b.append(createChampionEmblem(spec, 38), label);
 			b.addEventListener("click", () => {
 				this.selectedSpecId = spec.id;
@@ -188,8 +193,23 @@ export class ChampionOverlay {
 		dHead.className = "dossier-head";
 		const dTitle = document.createElement("div");
 		const lore = CHAMPION_LORE[active.id];
+		const ROLE_NAMES: Readonly<Record<string, string>> = {
+			top: "Верх",
+			jungle: "Лес",
+			mid: "Центр",
+			bot: "Стрелок",
+			support: "Поддержка",
+		};
 		const h3 = document.createElement("h3");
-		h3.textContent = lore ? `${active.name} — ${lore.epithet}` : active.name;
+		h3.className = "item-head-row";
+		h3.append(
+			createIcon(`lane_${active.role}`, 18),
+			document.createTextNode(
+				lore
+					? `${active.name} (${ROLE_NAMES[active.role] ?? active.role}) — ${lore.epithet}`
+					: `${active.name} (${ROLE_NAMES[active.role] ?? active.role})`,
+			),
+		);
 		const bio = document.createElement("p");
 		bio.className = "lore-line";
 		bio.textContent = lore?.bio ?? "";

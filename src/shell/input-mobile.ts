@@ -4,10 +4,13 @@ import type {
 	AbilitySlot,
 	ChampionState,
 	PlayerCommand,
+	TrinketId,
 	Vec2,
 } from "../core/types";
+import { getChampionTrinket, type VisionState } from "../core/vision";
 import { createAbilityIcon } from "./ability-icons";
 import { createIcon } from "./icons";
+import { TRINKET_META } from "./loadout-ui";
 import type { AimPreview } from "./renderer";
 
 type FocusMode = NonNullable<PlayerCommand["focusPreference"]>;
@@ -19,6 +22,7 @@ export interface MobileInputResult {
 	readonly castSlot?: AbilitySlot;
 	readonly castDir?: Vec2;
 	readonly summonerIndex?: 0 | 1;
+	readonly trinketPos?: Vec2;
 	readonly recall: boolean;
 	readonly levelUpSlot?: AbilitySlot;
 	readonly aimPreview: AimPreview;
@@ -32,6 +36,8 @@ export class MobileInputController {
 	private readonly abilityButtons = new Map<AbilitySlot, HTMLButtonElement>();
 	private readonly levelButtons = new Map<AbilitySlot, HTMLButtonElement>();
 	private readonly summonerButtons: [HTMLButtonElement, HTMLButtonElement];
+	private readonly trinketBtn: HTMLButtonElement;
+	private readonly trinketCd: HTMLSpanElement;
 	private readonly spellCdLabels = new Map<string, HTMLSpanElement>();
 	private readonly atkBtn: HTMLButtonElement;
 	private readonly minionBtn: HTMLButtonElement;
@@ -47,14 +53,17 @@ export class MobileInputController {
 	private pendingCast: { slot: AbilitySlot; dir?: Vec2 } | null = null;
 	private lastFlashDir?: Vec2;
 	private pendingSummoner: 0 | 1 | null = null;
+	private pendingTrinketOffset: Vec2 | null = null;
+	private activeTrinketKind: TrinketId = "ward";
 	private pendingRecall = false;
 	private pendingLevelUp: AbilitySlot | null = null;
 	private activeAim: {
-		slot: AbilitySlot | "flash";
+		slot: AbilitySlot | "flash" | "trinket";
 		pointerId: number;
 		origin: Vec2;
 		dir: Vec2;
 		dragged: boolean;
+		distFactor: number;
 		range: number;
 		radius: number;
 		cancelled: boolean;
@@ -190,6 +199,7 @@ export class MobileInputController {
 				origin: { x: e.clientX, y: e.clientY },
 				dir: { x: 0, y: 0 },
 				dragged: false,
+				distFactor: 1,
 				range: 260,
 				radius: 44,
 				cancelled: false,
@@ -256,8 +266,87 @@ export class MobileInputController {
 			this.pendingSummoner = 1;
 		});
 
+		this.trinketBtn = this.makeBtn(
+			"arc-btn btn-trinket pos-trinket",
+			"ward",
+			20,
+			"Тринкет",
+		);
+		this.trinketCd = document.createElement("span");
+		this.trinketCd.className = "cd-badge";
+		this.trinketCd.hidden = true;
+		this.trinketBtn.append(this.trinketCd);
+		this.trinketBtn.addEventListener("pointerdown", (e) => {
+			e.stopPropagation();
+			if (this.trinketBtn.disabled) {
+				return;
+			}
+			if (this.activeTrinketKind === "sweeper") {
+				this.pendingTrinketOffset = { x: 0, y: 0 };
+				return;
+			}
+			this.trinketBtn.setPointerCapture(e.pointerId);
+			this.activeAim = {
+				slot: "trinket",
+				pointerId: e.pointerId,
+				origin: { x: e.clientX, y: e.clientY },
+				dir: { x: 0, y: 0 },
+				dragged: false,
+				distFactor: 0,
+				range: 420,
+				radius: this.activeTrinketKind === "control_ward" ? 620 : 560,
+				cancelled: false,
+				shape: "circle",
+			};
+			this.cancelZone.hidden = false;
+		});
+		this.trinketBtn.addEventListener("pointermove", (e) => {
+			if (
+				this.activeAim?.slot !== "trinket" ||
+				this.activeAim.pointerId !== e.pointerId
+			) {
+				return;
+			}
+			const dx = e.clientX - this.activeAim.origin.x;
+			const dy = e.clientY - this.activeAim.origin.y;
+			const len = Math.hypot(dx, dy);
+			if (len > 8) {
+				this.activeAim.dragged = true;
+				this.activeAim.dir = { x: dx / len, y: dy / len };
+				this.activeAim.distFactor = Math.min(1, len / 75);
+			} else {
+				this.activeAim.distFactor = 0;
+			}
+			const rect = this.cancelZone.getBoundingClientRect();
+			this.activeAim.cancelled =
+				e.clientX >= rect.left - 12 &&
+				e.clientX <= rect.right + 12 &&
+				e.clientY >= rect.top - 12 &&
+				e.clientY <= rect.bottom + 12;
+			this.cancelZone.classList.toggle("is-hot", this.activeAim.cancelled);
+		});
+		const endTrinket = (e: PointerEvent): void => {
+			if (
+				this.activeAim?.slot !== "trinket" ||
+				this.activeAim.pointerId !== e.pointerId
+			) {
+				return;
+			}
+			if (!this.activeAim.cancelled) {
+				const d = 420 * this.activeAim.distFactor;
+				this.pendingTrinketOffset = this.activeAim.dragged
+					? { x: this.activeAim.dir.x * d, y: this.activeAim.dir.y * d }
+					: { x: 0, y: 0 };
+			}
+			this.activeAim = null;
+			this.cancelZone.hidden = true;
+			this.cancelZone.classList.remove("is-hot");
+		};
+		this.trinketBtn.addEventListener("pointerup", endTrinket);
+		this.trinketBtn.addEventListener("pointercancel", endTrinket);
+
 		this.summonerButtons = [s0, s1];
-		cluster.append(s0, s1, this.cancelZone);
+		cluster.append(s0, s1, this.trinketBtn, this.cancelZone);
 		this.root.append(joyZone, cluster);
 	}
 
@@ -320,7 +409,10 @@ export class MobileInputController {
 	}
 
 	peekAim(): AimPreview {
-		if (!this.activeAim?.dragged) {
+		if (
+			!this.activeAim ||
+			(!this.activeAim.dragged && this.activeAim.slot !== "trinket")
+		) {
 			return {
 				active: false,
 				dir: { x: 0, y: 0 },
@@ -339,10 +431,46 @@ export class MobileInputController {
 			radius: this.activeAim.radius,
 			cancelled: this.activeAim.cancelled,
 			shape: this.activeAim.shape,
+			distFactor: this.activeAim.distFactor,
+			isWard: this.activeAim.slot === "trinket",
 		};
 	}
 
-	sync(player: ChampionState): void {
+	sync(player: ChampionState, vision?: VisionState): void {
+		if (vision) {
+			const tid = getChampionTrinket(vision, player.id);
+			this.activeTrinketKind = tid;
+			if (this.trinketBtn.dataset.trinket !== tid) {
+				this.trinketBtn.dataset.trinket = tid;
+				this.trinketBtn.replaceChildren(
+					createIcon(TRINKET_META[tid].icon, 20),
+					this.trinketCd,
+				);
+			}
+			const isDeadNow = player.deadTimer > 0;
+			if (tid === "ward") {
+				const wc = vision.wardCharges[player.id] ?? { charges: 2, recharge: 0 };
+				this.trinketBtn.disabled = isDeadNow || wc.charges <= 0;
+				this.trinketCd.hidden = wc.charges > 0 && wc.recharge <= 0.05;
+				this.trinketCd.textContent =
+					wc.charges > 0 ? String(wc.charges) : String(Math.ceil(wc.recharge));
+			} else if (tid === "control_ward") {
+				const ccd = vision.controlCd[player.id] ?? 0;
+				this.trinketBtn.disabled = isDeadNow || ccd > 0.05;
+				this.trinketCd.hidden = ccd <= 0.05;
+				if (!this.trinketCd.hidden) {
+					this.trinketCd.textContent = String(Math.ceil(ccd));
+				}
+			} else {
+				const scd = vision.sweeperCd[player.id] ?? 0;
+				this.trinketBtn.disabled = isDeadNow || scd > 0.05;
+				this.trinketCd.hidden = scd <= 0.05;
+				if (!this.trinketCd.hidden) {
+					this.trinketCd.textContent = String(Math.ceil(scd));
+				}
+			}
+			this.trinketBtn.classList.toggle("is-low-mana", this.trinketBtn.disabled);
+		}
 		if (player.deadTimer > 0 || player.recallRemaining > 0) {
 			this.autoAttackActive = false;
 		}
@@ -408,6 +536,7 @@ export class MobileInputController {
 							origin: { x: e.clientX, y: e.clientY },
 							dir: { x: 0, y: 0 },
 							dragged: false,
+							distFactor: 0.65,
 							range: ab.range || 160,
 							radius: ab.radius ?? 80,
 							cancelled: false,
@@ -442,7 +571,11 @@ export class MobileInputController {
 						if (!this.activeAim || this.activeAim.pointerId !== e.pointerId) {
 							return;
 						}
-						if (!this.activeAim.cancelled && this.activeAim.slot !== "flash") {
+						if (
+							!this.activeAim.cancelled &&
+							this.activeAim.slot !== "flash" &&
+							this.activeAim.slot !== "trinket"
+						) {
 							this.pendingCast = {
 								slot: this.activeAim.slot,
 								dir: this.activeAim.dragged ? this.activeAim.dir : undefined,
@@ -493,14 +626,22 @@ export class MobileInputController {
 			Math.abs(this.moveClient.x) > 0.05 || Math.abs(this.moveClient.y) > 0.05;
 		const cast = this.pendingCast;
 		const summoner = this.pendingSummoner;
+		const trOff = this.pendingTrinketOffset;
 		const recall = this.pendingRecall;
 		const levelUpSlot = this.pendingLevelUp;
 		const attackTap = this.pendingAttackTap;
 		this.pendingCast = null;
 		this.pendingSummoner = null;
+		this.pendingTrinketOffset = null;
 		this.pendingRecall = false;
 		this.pendingLevelUp = null;
 		this.pendingAttackTap = false;
+
+		let trinketPos: Vec2 | undefined;
+		if (trOff) {
+			const w = toWorldDir(trOff, player.team);
+			trinketPos = { x: player.pos.x + w.x, y: player.pos.y + w.y };
+		}
 
 		return {
 			moveDir: hasMove ? toWorldDir(this.moveClient, player.team) : undefined,
@@ -515,6 +656,7 @@ export class MobileInputController {
 						? toWorldDir(this.moveClient, player.team)
 						: undefined,
 			summonerIndex: summoner ?? undefined,
+			trinketPos,
 			recall,
 			levelUpSlot: levelUpSlot ?? undefined,
 			aimPreview,

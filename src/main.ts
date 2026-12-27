@@ -1158,32 +1158,7 @@ function startMatch(
 				startRecallAutoBuy(item);
 			}
 		},
-		onPlaceWardAt: (offsetWorld) => {
-			const target = {
-				x: player.pos.x + offsetWorld.x,
-				y: player.pos.y + offsetWorld.y,
-			};
-			if (activateTrinket(vision, player, target, state.time)) {
-				const kind = getChampionTrinket(vision, player.id);
-				hud.showBanner(
-					kind === "control_ward"
-						? "Контрольный тотем установлен"
-						: kind === "sweeper"
-							? "Сканер-линза активирована (10 с)"
-							: "Скрытый вард установлен (90 с)",
-				);
-			}
-		},
-		onUseSweeper: () => {
-			const kind = getChampionTrinket(vision, player.id);
-			if (activateTrinket(vision, player, player.pos, state.time)) {
-				hud.showBanner(
-					kind === "sweeper"
-						? "Сканер-линза активирована (10 с)"
-						: "Тринкет активирован",
-				);
-			}
-		},
+
 		onSummonRam: () => {
 			if (summonVoidRam(world, player, "mid")) {
 				hud.showBanner("Таран Бездны призван на центр!");
@@ -1227,6 +1202,20 @@ function startMatch(
 				false,
 			);
 		},
+		onSendChat: (text) => {
+			emitSignal(
+				signals,
+				player.team,
+				player.id,
+				getChampionSpec(player.specId).name,
+				"on_my_way",
+				player.pos,
+				text.trim().slice(0, 140),
+				state.time,
+				false,
+			);
+		},
+		onOpenRadial: () => radial.open(),
 		onSurrender: () => {
 			state.phase = "ended";
 			state.winner = enemyTeam;
@@ -1311,6 +1300,7 @@ function startMatch(
 			mobShopBar.hidden = isDesktop;
 		}
 		const compactMobile = !isDesktop && window.innerHeight <= 540;
+		arenaRoot.classList.toggle("is-desktop-ui", isDesktop);
 		renderer.setMinimapPlacement(
 			isDesktop ? 188 : compactMobile ? 92 : 124,
 			isDesktop ? "bottom-left" : "top-left",
@@ -1424,25 +1414,20 @@ function startMatch(
 		lastTs = ts;
 		acc += dt;
 
-		mobileInput.sync(player);
+		mobileInput.sync(player, vision);
 		const mobAim = mobileInput.peekAim();
-		const wardAim = hud.peekWardAim();
 		const pcAim = desktopInput.peekAim(player);
-		let latestAim = wardAim.active ? wardAim : mobAim.active ? mobAim : pcAim;
+		let latestAim = mobAim.active ? mobAim : pcAim;
 
 		while (acc >= SIM_TICK_DT) {
 			const m = mobileInput.consume(player);
 			const d = desktopInput.consume(player);
-			const wAimTick = hud.peekWardAim();
-			latestAim = wAimTick.active
-				? wAimTick
-				: m.aimPreview.active
-					? m.aimPreview
-					: d.aimPreview;
+			latestAim = m.aimPreview.active ? m.aimPreview : d.aimPreview;
 			if (d.stopNow) {
 				player.path = [];
 			}
-			if (d.wardPos && activateTrinket(vision, player, d.wardPos, state.time)) {
+			const tPos = m.trinketPos ?? d.wardPos;
+			if (tPos && activateTrinket(vision, player, tPos, state.time)) {
 				hud.showBanner("Тринкет активирован");
 			}
 			if (d.summonRam && summonVoidRam(world, player, "mid")) {
