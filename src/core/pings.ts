@@ -12,6 +12,7 @@ export interface TeamSignal {
 	readonly pos: Vec2;
 	readonly text: string;
 	readonly isBot: boolean;
+	readonly sentAt?: number;
 	remaining: number;
 }
 
@@ -23,8 +24,7 @@ export interface TeamSignalBus {
 }
 
 const SIGNAL_TTL = 7.0;
-const CHAT_TTL = 14.0;
-const MAX_CHAT_PER_TEAM = 6;
+const MAX_CHAT_PER_TEAM = 40;
 
 export const QUICK_PHRASES: ReadonlyArray<{
 	readonly kind: SignalKind;
@@ -68,11 +68,12 @@ export function emitSignal(
 		pos: { x: pos.x, y: pos.y },
 		text,
 		isBot,
+		sentAt: matchTime,
 		remaining: SIGNAL_TTL,
 	};
 	bus.nextId += 1;
 	bus.signals.push(entry);
-	bus.chat.push({ ...entry, remaining: CHAT_TTL });
+	bus.chat.push({ ...entry });
 
 	const teamChatCount = bus.chat.filter((m) => m.team === team).length;
 	if (teamChatCount > MAX_CHAT_PER_TEAM) {
@@ -89,10 +90,6 @@ export function tickSignals(bus: TeamSignalBus, dt: number): void {
 		s.remaining -= dt;
 	}
 	bus.signals = bus.signals.filter((s) => s.remaining > 0);
-	for (const c of bus.chat) {
-		c.remaining -= dt;
-	}
-	bus.chat = bus.chat.filter((c) => c.remaining > 0);
 }
 
 export function getActiveTeamSignals(
@@ -103,5 +100,5 @@ export function getActiveTeamSignals(
 }
 
 export function getTeamChat(bus: TeamSignalBus, team: Team): TeamSignal[] {
-	return bus.chat.filter((c) => c.team === team && c.remaining > 0);
+	return bus.chat.filter((c) => c.team === team);
 }

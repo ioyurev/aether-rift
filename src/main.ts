@@ -1231,19 +1231,7 @@ function startMatch(
 				startRecallAutoBuy(item);
 			}
 		},
-		onSendChat: (text) => {
-			emitSignal(
-				signals,
-				player.team,
-				player.id,
-				getChampionSpec(player.specId).name,
-				"on_my_way",
-				player.pos,
-				text.trim().slice(0, 140),
-				state.time,
-				false,
-			);
-		},
+		onToggleChat: () => hud.chatPanel.toggle(),
 	});
 
 	const applyUiMode = (): void => {

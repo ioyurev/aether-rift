@@ -4,7 +4,7 @@ import { canBuyItem, type ItemSpec } from "../core/items";
 import type { WorldState } from "../core/jungle";
 
 import { canSurrender, computeMvp } from "../core/match-meta";
-import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
+import type { SignalKind, TeamSignal } from "../core/pings";
 import type { ChampionState, GameState } from "../core/types";
 import type { VisionState } from "../core/vision";
 import {
@@ -15,6 +15,7 @@ import {
 import { createAbilityIcon } from "./ability-icons";
 import { renderBuffsStrip } from "./buffs-ui";
 import { createChampionEmblem } from "./champion-ui";
+import { MatchChatPanel } from "./chat-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
 import { renderRichText } from "./rich-text";
@@ -39,7 +40,7 @@ interface HudCallbacks {
 
 export class MatchHud {
 	readonly root: HTMLDivElement;
-	private readonly chatFeed: HTMLDivElement;
+	readonly chatPanel: MatchChatPanel;
 	private readonly bannerEl: HTMLDivElement;
 	private readonly buffsEl: HTMLDivElement;
 	private readonly spectateBar: HTMLDivElement;
@@ -211,61 +212,17 @@ export class MatchHud {
 		this.ramBtn.addEventListener("click", () => callbacks.onSummonRam());
 		shopBar.append(shopBtn, this.quickBuyBtn, this.ramBtn);
 
+		this.chatPanel = new MatchChatPanel({
+			onSendText: callbacks.onSendChat,
+			onQuickPhrase: callbacks.onEmitPing,
+		});
 		const commBar = document.createElement("div");
 		commBar.className = "mob-comm-left";
-		const phraseMenu = document.createElement("div");
-		phraseMenu.className = "phrase-menu";
-		phraseMenu.hidden = true;
-		const mobChatRow = document.createElement("div");
-		mobChatRow.className = "room-chat-form";
-		const mobChatInput = document.createElement("input");
-		mobChatInput.id = "mob-chat-input";
-		mobChatInput.name = "mobChat";
-		mobChatInput.type = "text";
-		mobChatInput.className = "room-input room-chat-input";
-		mobChatInput.maxLength = 140;
-		mobChatInput.placeholder = "Сообщение команде...";
-		const mobSendBtn = document.createElement("button");
-		mobSendBtn.type = "button";
-		mobSendBtn.className = "phrase-btn";
-		mobSendBtn.textContent = "ОК";
-		const sendMob = (): void => {
-			if (mobChatInput.value.trim()) {
-				callbacks.onSendChat(mobChatInput.value);
-				mobChatInput.value = "";
-				phraseMenu.hidden = true;
-			}
-		};
-		mobSendBtn.addEventListener("click", sendMob);
-		mobChatInput.addEventListener("keydown", (e) => {
-			if (e.key === "Enter") {
-				e.preventDefault();
-				sendMob();
-			}
-		});
-		mobChatRow.append(mobChatInput, mobSendBtn);
-		phraseMenu.append(mobChatRow);
-		for (const p of QUICK_PHRASES) {
-			const b = document.createElement("button");
-			b.type = "button";
-			b.className = "phrase-btn";
-			b.textContent = p.label;
-			b.addEventListener("click", () => {
-				callbacks.onEmitPing(p.kind, p.text);
-				phraseMenu.hidden = true;
-			});
-			phraseMenu.append(b);
-		}
 		const chatBtn = document.createElement("button");
 		chatBtn.type = "button";
 		chatBtn.className = "hud-chip-btn";
 		chatBtn.append(createIcon("chat", 15), document.createTextNode(" Чат"));
-		chatBtn.addEventListener("click", () => {
-			phraseMenu.hidden = !phraseMenu.hidden;
-			if (!phraseMenu.hidden) {
-				mobChatInput.focus();
-			}
-		});
+		chatBtn.addEventListener("click", () => this.chatPanel.toggle());
 		const pingBtn = document.createElement("button");
 		pingBtn.type = "button";
 		pingBtn.className = "hud-chip-btn";
@@ -274,7 +231,7 @@ export class MatchHud {
 			e.stopPropagation();
 			callbacks.onOpenRadial();
 		});
-		commBar.append(chatBtn, pingBtn, phraseMenu);
+		commBar.append(chatBtn, pingBtn);
 
 		this.skillsModal = document.createElement("section");
 		this.skillsModal.className = "hub-modal";
@@ -348,8 +305,6 @@ export class MatchHud {
 		this.onSpectateSelect = callbacks.onSpectateSelect;
 		this.rosterStrip = document.createElement("div");
 		this.rosterStrip.className = "roster-strip";
-		this.chatFeed = document.createElement("div");
-		this.chatFeed.className = "chat-feed";
 		this.root.append(
 			top,
 			utilCorner,
@@ -360,7 +315,8 @@ export class MatchHud {
 			bottom,
 			shopBar,
 			commBar,
-			this.chatFeed,
+			this.chatPanel.previewFeed,
+			this.chatPanel.drawer,
 			this.scoreboard,
 			this.skillsModal,
 			this.endModal,
@@ -533,17 +489,7 @@ export class MatchHud {
 			return slot;
 		});
 		this.invRow.replaceChildren(...invNodes);
-		const chatNodes = chat.slice(-4).map((msg) => {
-			const line = document.createElement("div");
-			line.className = msg.actorId.startsWith("lore_")
-				? "chat-line chat-lore"
-				: msg.isBot
-					? "chat-line chat-bot"
-					: "chat-line chat-player";
-			line.textContent = `${msg.actorName}: ${msg.text}`;
-			return line;
-		});
-		this.chatFeed.replaceChildren(...chatNodes);
+		this.chatPanel.update(chat, state.time);
 		const allyKills = state.champions
 			.filter((c) => c.team === player.team)
 			.reduce((s, c) => s + c.kills, 0);

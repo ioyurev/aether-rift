@@ -27,7 +27,7 @@ interface DesktopDockCallbacks {
 	readonly onSummonRam: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
-	readonly onSendChat: (text: string) => void;
+	readonly onToggleChat: () => void;
 }
 
 export class DesktopHudDock {
@@ -247,41 +247,22 @@ export class DesktopHudDock {
 		shopActions.append(this.goldText, shopBtn, this.quickBtn);
 		shopBox.append(this.invGrid, shopActions);
 
-		const chatInput = document.createElement("input");
-		chatInput.id = "pc-chat-input";
-		chatInput.name = "pcChat";
-		chatInput.type = "text";
-		chatInput.className = "pc-chat-input";
-		chatInput.maxLength = 140;
-		chatInput.placeholder = "Enter — чат команды";
-		chatInput.hidden = true;
-		window.addEventListener("keydown", (e) => {
-			if (this.root.hidden) {
-				return;
-			}
-			if (e.key === "Enter" && document.activeElement !== chatInput) {
-				e.preventDefault();
-				chatInput.hidden = false;
-				chatInput.focus();
-			} else if (e.key === "Enter" && document.activeElement === chatInput) {
-				e.preventDefault();
-				if (chatInput.value.trim()) {
-					callbacks.onSendChat(chatInput.value);
-				}
-				chatInput.value = "";
-				chatInput.hidden = true;
-				chatInput.blur();
-			} else if (e.key === "Escape" && document.activeElement === chatInput) {
-				chatInput.value = "";
-				chatInput.hidden = true;
-				chatInput.blur();
-			}
-		});
+		const chatToggle = document.createElement("button");
+		chatToggle.type = "button";
+		chatToggle.className = "hud-chip-btn";
+		chatToggle.textContent = "Чат (Enter)";
+		setTooltip(
+			chatToggle,
+			"Чат команды (Enter)",
+			"Открыть прокручиваемую историю сообщений и быстрые фразы.",
+		);
+		chatToggle.addEventListener("click", () => callbacks.onToggleChat());
+		shopActions.append(chatToggle);
 
 		this.buffsEl = document.createElement("div");
 		this.buffsEl.className = "buffs-strip pc-buffs-strip";
 		this.buffsEl.hidden = true;
-		this.root.append(this.buffsEl, heroBox, center, shopBox, chatInput);
+		this.root.append(this.buffsEl, heroBox, center, shopBox);
 	}
 
 	update(
