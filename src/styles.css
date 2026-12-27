@@ -244,7 +244,7 @@ body {
 .match-hud {
 	position: fixed;
 	inset: 0;
-	z-index: 25;
+	z-index: 35;
 	pointer-events: none;
 }
 
@@ -764,6 +764,14 @@ body {
 
 .arena-root.is-desktop-ui .mob-comm-left {
 	display: none;
+}
+
+.arena-root.is-desktop-ui .match-chat-drawer {
+	left: 12px;
+	top: 112px;
+	bottom: auto;
+	transform: none;
+	width: 330px;
 }
 
 .hud-chip-btn {

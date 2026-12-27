@@ -1,4 +1,7 @@
+import { CHAMPIONS, getChampionSpec } from "../core/champions";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
+import type { ChampionState } from "../core/types";
+import { createChampionEmblem } from "./champion-ui";
 
 interface MatchChatCallbacks {
 	readonly onSendText: (text: string) => void;
@@ -117,18 +120,27 @@ export class MatchChatPanel {
 		}
 	}
 
-	update(chat: readonly TeamSignal[], matchTime: number): void {
+	update(
+		chat: readonly TeamSignal[],
+		matchTime: number,
+		champions: readonly ChampionState[] = [],
+		nicknames: Readonly<Record<string, string>> = {},
+	): void {
 		const recentPreview = chat
 			.filter((m) => matchTime - (m.sentAt ?? matchTime) <= 16)
 			.slice(-3);
-		const previewNodes = recentPreview.map((msg) => this.makeLine(msg, false));
+		const previewNodes = recentPreview.map((msg) =>
+			this.makeLine(msg, false, champions, nicknames),
+		);
 		this.previewFeed.replaceChildren(...previewNodes);
 
 		if (this.expanded) {
 			const nearBottom =
 				this.historyLog.scrollTop + this.historyLog.clientHeight >=
 				this.historyLog.scrollHeight - 24;
-			const allNodes = chat.map((msg) => this.makeLine(msg, true));
+			const allNodes = chat.map((msg) =>
+				this.makeLine(msg, true, champions, nicknames),
+			);
 			this.historyLog.replaceChildren(...allNodes);
 			if (nearBottom || chat.length !== this.lastCount) {
 				this.historyLog.scrollTop = this.historyLog.scrollHeight;
@@ -137,15 +149,53 @@ export class MatchChatPanel {
 		this.lastCount = chat.length;
 	}
 
-	private makeLine(msg: TeamSignal, withClock: boolean): HTMLDivElement {
+	private resolveSpecId(
+		msg: TeamSignal,
+		champions: readonly ChampionState[],
+	): string | null {
+		const byActor = champions.find((c) => c.id === msg.actorId);
+		if (byActor) {
+			return byActor.specId;
+		}
+		if (msg.actorId.startsWith("lore_kill_")) {
+			return msg.actorId.slice("lore_kill_".length);
+		}
+		if (msg.actorId.startsWith("lore_")) {
+			return msg.actorId.slice("lore_".length);
+		}
+		const byName = Object.values(CHAMPIONS).find(
+			(s) => s.name === msg.actorName,
+		);
+		return byName?.id ?? null;
+	}
+
+	private makeLine(
+		msg: TeamSignal,
+		withClock: boolean,
+		champions: readonly ChampionState[],
+		nicknames: Readonly<Record<string, string>>,
+	): HTMLDivElement {
 		const line = document.createElement("div");
 		line.className = msg.actorId.startsWith("lore_")
-			? "chat-line chat-lore"
+			? "chat-line chat-lore item-head-row"
 			: msg.isBot
-				? "chat-line chat-bot"
-				: "chat-line chat-player";
+				? "chat-line chat-bot item-head-row"
+				: "chat-line chat-player item-head-row";
+		const specId = this.resolveSpecId(msg, champions);
+		if (specId && CHAMPIONS[specId]) {
+			line.append(createChampionEmblem(getChampionSpec(specId), 16));
+		}
+		const nick = nicknames[msg.actorId];
+		const heroName =
+			specId && CHAMPIONS[specId]
+				? getChampionSpec(specId).name
+				: msg.actorName;
+		const displaySender =
+			nick && nick !== heroName ? `${nick} (${heroName})` : heroName;
 		const prefix = withClock ? `[${fmtClock(msg.sentAt)}] ` : "";
-		line.textContent = `${prefix}${msg.actorName}: ${msg.text}`;
+		line.append(
+			document.createTextNode(`${prefix}${displaySender}: ${msg.text}`),
+		);
 		return line;
 	}
 }

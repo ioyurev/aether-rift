@@ -1762,6 +1762,7 @@ function startMatch(
 				).champions.map((c) => c.id),
 			),
 			vision,
+			nickMap,
 		);
 		pcDock.update(player, ownedIds, advice, onFountainNow, world, vision);
 		shop.update(

@@ -363,6 +363,7 @@ export class MatchHud {
 		spectateName: string | null = null,
 		visibleChampIds: ReadonlySet<string> = new Set(),
 		vision?: VisionState,
+		nicknames: Readonly<Record<string, string>> = {},
 	): void {
 		const _unusedVision = vision;
 		void _unusedVision;
@@ -489,7 +490,7 @@ export class MatchHud {
 			return slot;
 		});
 		this.invRow.replaceChildren(...invNodes);
-		this.chatPanel.update(chat, state.time);
+		this.chatPanel.update(chat, state.time, state.champions, nicknames);
 		const allyKills = state.champions
 			.filter((c) => c.team === player.team)
 			.reduce((s, c) => s + c.kills, 0);
