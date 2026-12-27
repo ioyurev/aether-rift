@@ -1,5 +1,7 @@
-const RELAY_URL_KEY = "aether_rift_relay_url_v1";
-export const DEFAULT_RELAY_URL = "";
+const LEGACY_RELAY_URL_KEY = "aether_rift_relay_url_v1";
+const RELAY_URL_KEY = "aether_rift_relay_url_v2";
+export const DEFAULT_RELAY_URL =
+	"https://functions.yandexcloud.net/d4e181s6o1g8vrfivq6k";
 
 export function supportsWsRelay(relayBaseUrl: string): boolean {
 	const clean = normalizeRelayBaseUrl(relayBaseUrl);
@@ -29,6 +31,9 @@ export function loadSavedRelayUrl(): string {
 				window.localStorage.setItem(RELAY_URL_KEY, clean);
 				return clean;
 			}
+		}
+		if (window.localStorage.getItem(LEGACY_RELAY_URL_KEY) !== null) {
+			window.localStorage.removeItem(LEGACY_RELAY_URL_KEY);
 		}
 		const stored = window.localStorage.getItem(RELAY_URL_KEY);
 		if (stored === "off") {
@@ -72,7 +77,7 @@ export async function fetchTurnIceServers(
 			? clean
 			: `${clean}/turn-credentials`;
 	const ctrl = new AbortController();
-	const timer = window.setTimeout(() => ctrl.abort(), 3500);
+	const timer = window.setTimeout(() => ctrl.abort(), 5000);
 	try {
 		const resp = await fetch(endpoint, {
 			signal: ctrl.signal,
