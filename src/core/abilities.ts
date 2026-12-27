@@ -1,4 +1,4 @@
-import { SUMMONER_SPELLS } from "./champions";
+import { getChampionSpec, SUMMONER_SPELLS } from "./champions";
 import { dist, normalize } from "./map";
 import { type NavGrid, resolveWallCollision } from "./navgrid";
 import type {
@@ -253,6 +253,8 @@ export function castAbility(
 		resolvedDir.x === 0 && resolvedDir.y === 0 ? caster.facing : resolvedDir,
 	);
 	const rawDamage = computeAbilityDamage(caster, spec);
+	const heroSpec = getChampionSpec(caster.specId);
+	const fxFrom = { x: caster.pos.x, y: caster.pos.y };
 
 	switch (spec.kind) {
 		case "self_buff": {
@@ -278,6 +280,17 @@ export function castAbility(
 					value: spec.attackSpeedBonus,
 				});
 			}
+			state.abilityFx.push({
+				kind: "aura_ring",
+				from: fxFrom,
+				to: fxFrom,
+				dir: normDir,
+				radius: 78,
+				color: heroSpec.colorPrimary,
+				accent: heroSpec.colorAccent,
+				remaining: 0.42,
+				maxLife: 0.42,
+			});
 			break;
 		}
 		case "ally_cast": {
@@ -304,6 +317,17 @@ export function castAbility(
 					value: 35 + caster.level * 5,
 				});
 			}
+			state.abilityFx.push({
+				kind: "aura_ring",
+				from: fxFrom,
+				to: { x: ally.pos.x, y: ally.pos.y },
+				dir: normDir,
+				radius: 84,
+				color: "#70e0a8",
+				accent: "#e9fff4",
+				remaining: 0.45,
+				maxLife: 0.45,
+			});
 			break;
 		}
 		case "skillshot": {
@@ -318,6 +342,7 @@ export function castAbility(
 				speed: spec.speed ?? 800,
 				maxRange: spec.range,
 				width: spec.width ?? 32,
+				color: heroSpec.colorAccent,
 				damage: rawDamage,
 				damageType: spec.damageType,
 				pierceLeft: spec.pierceCount ?? 1,
@@ -341,6 +366,7 @@ export function castAbility(
 				team: caster.team,
 				pos: center,
 				radius: spec.radius ?? 140,
+				color: heroSpec.colorPrimary,
 				remaining: 0.4,
 				damage: rawDamage,
 				damageType: spec.damageType,
@@ -360,6 +386,17 @@ export function castAbility(
 			};
 			caster.pos = resolveWallCollision(dest, caster.radius, navGrid.walls);
 			caster.path = [];
+			state.abilityFx.push({
+				kind: "dash_trail",
+				from: fxFrom,
+				to: { x: caster.pos.x, y: caster.pos.y },
+				dir: dashDir,
+				radius: caster.radius,
+				color: heroSpec.colorPrimary,
+				accent: heroSpec.colorAccent,
+				remaining: 0.34,
+				maxLife: 0.34,
+			});
 			if (rawDamage > 0) {
 				const enemy = state.champions.find(
 					(c) =>
@@ -433,6 +470,20 @@ export function castAbility(
 			if (hitChampion && spec.outerEdgeHealRatio) {
 				applyHeal(caster, (caster.maxHp - caster.hp) * spec.outerEdgeHealRatio);
 			}
+			state.abilityFx.push({
+				kind: radius > 260 ? "volley" : "cleave",
+				from: fxFrom,
+				to: {
+					x: fxFrom.x + normDir.x * radius,
+					y: fxFrom.y + normDir.y * radius,
+				},
+				dir: normDir,
+				radius,
+				color: heroSpec.colorPrimary,
+				accent: heroSpec.colorAccent,
+				remaining: 0.36,
+				maxLife: 0.36,
+			});
 			break;
 		}
 		case "targeted_bolt": {
@@ -463,18 +514,41 @@ export function castAbility(
 				spec.damageType,
 				caster.id,
 			);
+			state.abilityFx.push({
+				kind: "bolt_beam",
+				from: fxFrom,
+				to: { x: enemy.pos.x, y: enemy.pos.y },
+				dir: normDir,
+				radius: 26,
+				color: heroSpec.colorPrimary,
+				accent: heroSpec.colorAccent,
+				remaining: 0.35,
+				maxLife: 0.35,
+			});
 			break;
 		}
 		case "channel_spin": {
+			const spinR = spec.radius ?? 160;
 			for (const enemy of state.champions) {
 				if (
 					enemy.team !== caster.team &&
 					enemy.deadTimer <= 0 &&
-					dist(caster.pos, enemy.pos) <= (spec.radius ?? 160)
+					dist(caster.pos, enemy.pos) <= spinR
 				) {
 					applyDamage(state, enemy, rawDamage, spec.damageType, caster.id);
 				}
 			}
+			state.abilityFx.push({
+				kind: "spin_vortex",
+				from: fxFrom,
+				to: fxFrom,
+				dir: normDir,
+				radius: spinR,
+				color: heroSpec.colorPrimary,
+				accent: heroSpec.colorAccent,
+				remaining: 0.45,
+				maxLife: 0.45,
+			});
 			break;
 		}
 	}

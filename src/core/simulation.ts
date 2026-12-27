@@ -116,6 +116,7 @@ export function createMatchState(
 		zones: [],
 		events: [],
 		attackFx: [],
+		abilityFx: [],
 	};
 }
 
@@ -552,6 +553,10 @@ export function stepSimulation(
 		fx.remaining -= dt;
 	}
 	state.attackFx = state.attackFx.filter((fx) => fx.remaining > 0);
+	for (const afx of state.abilityFx) {
+		afx.remaining -= dt;
+	}
+	state.abilityFx = state.abilityFx.filter((afx) => afx.remaining > 0);
 
 	if (state.time >= state.nextWaveTime) {
 		spawnWave(state);

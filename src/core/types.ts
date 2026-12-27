@@ -236,6 +236,7 @@ interface ProjectileState {
 	readonly speed: number;
 	readonly maxRange: number;
 	readonly width: number;
+	readonly color?: string;
 	readonly damage: number;
 	readonly damageType: DamageType;
 	readonly pierceLeft: number;
@@ -252,12 +253,31 @@ interface ZoneState {
 	readonly team: Team;
 	readonly pos: Vec2;
 	readonly radius: number;
+	readonly color?: string;
 	remaining: number;
 	readonly damage: number;
 	readonly damageType: DamageType;
 	readonly ccType?: CcType;
 	readonly ccDuration?: number;
 	readonly ccMagnitude?: number;
+}
+
+interface AbilityFx {
+	readonly kind:
+		| "volley"
+		| "cleave"
+		| "dash_trail"
+		| "bolt_beam"
+		| "spin_vortex"
+		| "aura_ring";
+	readonly from: Vec2;
+	readonly to: Vec2;
+	readonly dir: Vec2;
+	readonly radius: number;
+	readonly color: string;
+	readonly accent: string;
+	remaining: number;
+	readonly maxLife: number;
 }
 
 interface CombatEvent {
@@ -327,4 +347,5 @@ export interface GameState {
 	zones: ZoneState[];
 	events: CombatEvent[];
 	attackFx: AttackFx[];
+	abilityFx: AbilityFx[];
 }

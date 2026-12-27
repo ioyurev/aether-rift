@@ -991,26 +991,150 @@ export class ArenaRenderer {
 			ctx.restore();
 		}
 
+		// Ability visual FX (arrow volleys, cleaves, dash trails, beams, spins, auras)
+		for (const afx of state.abilityFx) {
+			const progress = 1 - Math.max(0, afx.remaining / afx.maxLife);
+			const alpha = Math.max(0, 1 - progress);
+			const fp = toClientCoords(afx.from, viewerTeam);
+			const tp = toClientCoords(afx.to, viewerTeam);
+			const baseAngle = Math.atan2(tp.y - fp.y, tp.x - fp.x);
+			ctx.save();
+			ctx.globalAlpha = alpha;
+			if (afx.kind === "volley") {
+				const count = 7;
+				const spread = 1.05;
+				for (let i = 0; i < count; i += 1) {
+					const a = baseAngle - spread * 0.5 + (spread * i) / (count - 1);
+					const fly = afx.radius * (0.2 + 0.8 * progress);
+					const tipX = fp.x + Math.cos(a) * fly;
+					const tipY = fp.y + Math.sin(a) * fly;
+					const tailX = fp.x + Math.cos(a) * Math.max(0, fly - 52);
+					const tailY = fp.y + Math.sin(a) * Math.max(0, fly - 52);
+					ctx.strokeStyle = afx.accent;
+					ctx.lineWidth = 4;
+					ctx.beginPath();
+					ctx.moveTo(tailX, tailY);
+					ctx.lineTo(tipX, tipY);
+					ctx.stroke();
+					ctx.fillStyle = "#ffffff";
+					ctx.beginPath();
+					ctx.arc(tipX, tipY, 4.5, 0, Math.PI * 2);
+					ctx.fill();
+				}
+			} else if (afx.kind === "cleave") {
+				ctx.fillStyle = afx.color;
+				ctx.globalAlpha = alpha * 0.25;
+				ctx.beginPath();
+				ctx.arc(
+					fp.x,
+					fp.y,
+					afx.radius * (0.5 + 0.5 * progress),
+					0,
+					Math.PI * 2,
+				);
+				ctx.fill();
+				ctx.globalAlpha = alpha;
+				ctx.strokeStyle = afx.accent;
+				ctx.lineWidth = 7 * (1 - progress * 0.4);
+				ctx.beginPath();
+				ctx.arc(
+					fp.x,
+					fp.y,
+					afx.radius * (0.45 + 0.55 * progress),
+					baseAngle - 1.15,
+					baseAngle + 1.15,
+				);
+				ctx.stroke();
+			} else if (afx.kind === "dash_trail") {
+				ctx.strokeStyle = afx.accent;
+				ctx.lineWidth = afx.radius * 0.9 * (1 - progress * 0.6);
+				ctx.lineCap = "round";
+				ctx.beginPath();
+				ctx.moveTo(fp.x, fp.y);
+				ctx.lineTo(tp.x, tp.y);
+				ctx.stroke();
+			} else if (afx.kind === "bolt_beam") {
+				ctx.strokeStyle = afx.accent;
+				ctx.lineWidth = 9 * (1 - progress * 0.5);
+				ctx.beginPath();
+				ctx.moveTo(fp.x, fp.y);
+				ctx.lineTo(tp.x, tp.y);
+				ctx.stroke();
+				ctx.strokeStyle = afx.color;
+				ctx.lineWidth = 3;
+				ctx.beginPath();
+				ctx.arc(tp.x, tp.y, 16 + progress * 32, 0, Math.PI * 2);
+				ctx.stroke();
+			} else if (afx.kind === "spin_vortex") {
+				ctx.strokeStyle = afx.accent;
+				ctx.lineWidth = 5;
+				ctx.beginPath();
+				ctx.arc(
+					fp.x,
+					fp.y,
+					afx.radius * (0.7 + 0.3 * progress),
+					progress * Math.PI * 3,
+					progress * Math.PI * 3 + Math.PI * 1.4,
+				);
+				ctx.stroke();
+				ctx.strokeStyle = afx.color;
+				ctx.lineWidth = 3;
+				ctx.beginPath();
+				ctx.arc(fp.x, fp.y, afx.radius * 0.65, 0, Math.PI * 2);
+				ctx.stroke();
+			} else {
+				ctx.strokeStyle = afx.accent;
+				ctx.lineWidth = 4;
+				ctx.beginPath();
+				ctx.arc(
+					tp.x,
+					tp.y,
+					afx.radius * (0.45 + 0.55 * progress),
+					0,
+					Math.PI * 2,
+				);
+				ctx.stroke();
+			}
+			ctx.restore();
+		}
+
 		// Zones & projectiles
 		for (const z of state.zones) {
 			const p = toClientCoords(z.pos, viewerTeam);
-			ctx.fillStyle = "rgba(242, 180, 90, 0.2)";
-			ctx.strokeStyle = "rgba(242, 180, 90, 0.85)";
-			ctx.lineWidth = 3;
+			ctx.save();
+			ctx.fillStyle = z.color ?? "rgba(242, 180, 90, 0.2)";
+			ctx.globalAlpha = 0.22;
 			ctx.beginPath();
 			ctx.arc(p.x, p.y, z.radius, 0, Math.PI * 2);
 			ctx.fill();
+			ctx.globalAlpha = 0.9;
+			ctx.strokeStyle = z.color ?? "#f2b45a";
+			ctx.lineWidth = 3.5;
 			ctx.stroke();
+			ctx.restore();
 		}
 		for (const pr of state.projectiles) {
 			const p = toClientCoords(
 				this.getSmoothPos(pr.id, pr.pos, dt),
 				viewerTeam,
 			);
-			ctx.fillStyle = pr.team === viewerTeam ? "#7be0ff" : "#ff8a92";
+			const dirClient =
+				viewerTeam === "red" ? { x: -pr.dir.x, y: -pr.dir.y } : pr.dir;
+			const tailLen = Math.max(26, pr.width * 0.9);
+			const col = pr.color ?? (pr.team === viewerTeam ? "#7be0ff" : "#ff8a92");
+			ctx.save();
+			ctx.strokeStyle = col;
+			ctx.lineWidth = Math.max(6, pr.width * 0.32);
+			ctx.lineCap = "round";
 			ctx.beginPath();
-			ctx.arc(p.x, p.y, Math.max(8, pr.width * 0.42), 0, Math.PI * 2);
+			ctx.moveTo(p.x - dirClient.x * tailLen, p.y - dirClient.y * tailLen);
+			ctx.lineTo(p.x, p.y);
+			ctx.stroke();
+			ctx.fillStyle = "#ffffff";
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, Math.max(6, pr.width * 0.24), 0, Math.PI * 2);
 			ctx.fill();
+			ctx.restore();
 		}
 
 		// Team tactical pings on arena
