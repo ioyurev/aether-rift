@@ -1139,6 +1139,7 @@ function startMatch(
 		});
 	}
 
+	let lastTickCmd: PlayerCommand = { championId: player.id };
 	let lastTs = performance.now();
 	let acc = 0;
 	const frame = (ts: number): void => {
@@ -1147,14 +1148,9 @@ function startMatch(
 		acc += dt;
 
 		mobileInput.sync(player);
-		let lastTickCmd: PlayerCommand = { championId: player.id };
-		let latestAim = mobileInput.peekAim?.() ?? {
-			active: false,
-			dir: { x: 0, y: 0 },
-			range: 0,
-			radius: 0,
-			cancelled: false,
-		};
+		const mobAim = mobileInput.peekAim();
+		const pcAim = desktopInput.peekAim(player);
+		let latestAim = mobAim.active ? mobAim : pcAim;
 
 		while (acc >= SIM_TICK_DT) {
 			const m = mobileInput.consume(player);

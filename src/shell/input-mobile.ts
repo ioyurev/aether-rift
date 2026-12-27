@@ -6,6 +6,7 @@ import type {
 	PlayerCommand,
 	Vec2,
 } from "../core/types";
+import { createAbilityIcon } from "./ability-icons";
 import { createIcon } from "./icons";
 import type { AimPreview } from "./renderer";
 
@@ -35,6 +36,7 @@ export class MobileInputController {
 	private readonly atkBtn: HTMLButtonElement;
 	private readonly minionBtn: HTMLButtonElement;
 	private readonly towerBtn: HTMLButtonElement;
+	private renderedIconSpec = "";
 	private joyPointerId: number | null = null;
 	private joyOrigin: Vec2 = { x: 0, y: 0 };
 	private moveClient: Vec2 = { x: 0, y: 0 };
@@ -294,19 +296,30 @@ export class MobileInputController {
 		);
 
 		const spec = getChampionSpec(player.specId);
+		const isDead = player.deadTimer > 0;
+		const iconNeedsRefresh = this.renderedIconSpec !== player.specId;
+		if (iconNeedsRefresh) {
+			this.renderedIconSpec = player.specId;
+		}
 		for (const slot of ["q", "w", "e", "r"] as const) {
 			const btn = this.abilityButtons.get(slot);
 			const lvl = this.levelButtons.get(slot);
 			const cd = this.spellCdLabels.get(slot);
 			const ab = spec.abilities[slot];
 			if (btn && cd) {
+				if (iconNeedsRefresh) {
+					btn.replaceChildren(createAbilityIcon(player.specId, slot, 34), cd);
+				}
 				const rem = player.abilityCooldowns[slot];
 				const unlocked = player.abilityLevels[slot] > 0;
 				const onCd = rem > 0.05;
 				const lowMana = player.mana < ab.manaCost;
-				btn.disabled = !unlocked || onCd || lowMana;
+				btn.disabled = isDead || !unlocked || onCd || lowMana;
 				btn.classList.toggle("is-locked", !unlocked);
-				btn.classList.toggle("is-low-mana", unlocked && (lowMana || onCd));
+				btn.classList.toggle(
+					"is-low-mana",
+					isDead || (unlocked && (lowMana || onCd)),
+				);
 				cd.hidden = rem <= 0.05;
 				if (!cd.hidden) {
 					cd.textContent = String(Math.ceil(rem));
@@ -390,13 +403,14 @@ export class MobileInputController {
 			const cd = this.spellCdLabels.get(`s${idx}`);
 			const btn = this.summonerButtons[idx];
 			const rem = player.summonerCooldowns[idx];
+			btn.disabled = isDead || rem > 0.05;
 			if (cd) {
 				cd.hidden = rem <= 0.05;
 				if (!cd.hidden) {
 					cd.textContent = String(Math.ceil(rem));
 				}
 			}
-			btn.classList.toggle("is-low-mana", rem > 0.05);
+			btn.classList.toggle("is-low-mana", isDead || rem > 0.05);
 		}
 	}
 

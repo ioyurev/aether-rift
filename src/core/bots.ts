@@ -484,25 +484,32 @@ export function computeBotCommands(
 			continue;
 		}
 
-		// Support sticks near allied bot carry
+		// Support holds smoothly beside allied carry with hysteresis (prevents twitching)
 		if (bot.role === "support") {
 			const carry = allies.find(
 				(a) => a.id !== bot.id && a.role === "bot" && a.deadTimer <= 0,
 			);
-			if (carry && dist(bot.pos, carry.pos) > 220) {
+			if (carry) {
 				const nearEnemy = enemyChamps.find((e) => dist(e.pos, bot.pos) <= 360);
 				const ab = chooseAbility(bot, nearEnemy, allies);
-				commands.push({
-					championId: bot.id,
-					moveTarget: maybePlanTarget(bot, memory, carry.pos, state.time),
-					attackPressed: Boolean(nearEnemy),
-					castSlot: ab.slot,
-					castDir: ab.dir,
-					castPos: ab.pos,
-					castTargetId: ab.targetId,
-					levelUpSlot,
-				});
-				continue;
+				const dCarry = dist(bot.pos, carry.pos);
+				if (dCarry > 250 || (!nearEnemy && dCarry <= 250)) {
+					const followSpot = { x: carry.pos.x - 90, y: carry.pos.y + 70 };
+					commands.push({
+						championId: bot.id,
+						moveTarget:
+							dCarry > 250
+								? maybePlanTarget(bot, memory, followSpot, state.time)
+								: undefined,
+						attackPressed: Boolean(nearEnemy),
+						castSlot: ab.slot,
+						castDir: ab.dir,
+						castPos: ab.pos,
+						castTargetId: ab.targetId,
+						levelUpSlot,
+					});
+					continue;
+				}
 			}
 		}
 

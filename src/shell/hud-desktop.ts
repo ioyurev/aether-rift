@@ -2,6 +2,7 @@ import { getChampionSpec } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, type ItemSpec } from "../core/items";
 import type { AbilitySlot, ChampionState } from "../core/types";
+import { createAbilityIcon } from "./ability-icons";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
@@ -205,7 +206,9 @@ export class DesktopHudDock {
 		if (this.root.hidden) {
 			return;
 		}
-		if (this.renderedSpec !== player.specId) {
+		const isDead = player.deadTimer > 0;
+		const specChanged = this.renderedSpec !== player.specId;
+		if (specChanged) {
 			this.renderedSpec = player.specId;
 			this.portraitEl.replaceChildren(
 				createChampionEmblem(getChampionSpec(player.specId), 54),
@@ -219,14 +222,25 @@ export class DesktopHudDock {
 			const plus = this.abilityLvls.get(slot);
 			const unlocked = player.abilityLevels[slot] > 0;
 			const spec = getChampionSpec(player.specId).abilities[slot];
+			const rem = player.abilityCooldowns[slot];
 			if (btn && cd) {
-				btn.disabled = !unlocked;
+				if (specChanged) {
+					const keyLbl = document.createElement("span");
+					keyLbl.className = "pc-keycap";
+					keyLbl.textContent = slot.toUpperCase();
+					btn.replaceChildren(
+						createAbilityIcon(player.specId, slot, 34),
+						keyLbl,
+						cd,
+					);
+				}
+				btn.disabled =
+					isDead || !unlocked || rem > 0.05 || player.mana < spec.manaCost;
 				btn.classList.toggle("is-locked", !unlocked);
 				btn.classList.toggle(
 					"is-low-mana",
-					unlocked && player.mana < spec.manaCost,
+					isDead || (unlocked && (player.mana < spec.manaCost || rem > 0.05)),
 				);
-				const rem = player.abilityCooldowns[slot];
 				cd.hidden = rem <= 0.05;
 				if (!cd.hidden) {
 					cd.textContent = String(Math.ceil(rem));

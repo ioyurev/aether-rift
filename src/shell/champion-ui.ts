@@ -6,6 +6,7 @@ import {
 } from "../core/runes";
 import type { ChampionSpec, SummonerSpellId } from "../core/types";
 import { CHAMPION_LORE, RUNE_LORE } from "../i18n/lore";
+import { createAbilityIcon } from "./ability-icons";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -254,7 +255,13 @@ export class ChampionOverlay {
 				extras.push(`урон ${ab.baseDamage}`);
 			}
 			const tail = extras.length > 0 ? ` — ${extras.join(", ")}` : "";
-			row.textContent = `${slot.toUpperCase()} · ${ab.name} (КД ${ab.cooldown} с, мана ${ab.manaCost})${tail}`;
+			row.className = "ab-item item-head-row";
+			row.replaceChildren(
+				createAbilityIcon(active.id, slot, 22),
+				document.createTextNode(
+					`${slot.toUpperCase()} · ${ab.name} (КД ${ab.cooldown} с, мана ${ab.manaCost})${tail}`,
+				),
+			);
 			abList.append(row);
 		}
 		this.dossierEl.replaceChildren(dHead, bars, abList);

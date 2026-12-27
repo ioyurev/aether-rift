@@ -19,6 +19,7 @@ export interface DesktopInputResult {
 
 export class DesktopInputController {
 	private pendingMove: Vec2 | null = null;
+	private pendingMoveWorld: Vec2 | null = null;
 	private rightHeld = false;
 	private attackMoveMode = false;
 	private autoAttackLatched = false;
@@ -31,6 +32,7 @@ export class DesktopInputController {
 	private cursorScreen: Vec2 = { x: 640, y: 360 };
 	private minimapDragging = false;
 	private lastHeldEmit = 0;
+	private lastTeam: ChampionState["team"] = "blue";
 	private readonly renderer: ArenaRenderer;
 	private readonly onToggleTab: () => void;
 	private readonly onToggleShop: () => void;
@@ -73,6 +75,16 @@ export class DesktopInputController {
 			if (e.button === 2) {
 				if (this.heldCastSlot) {
 					this.heldCastSlot = null;
+					return;
+				}
+				const mm = this.renderer.minimapToWorld(
+					e.clientX,
+					e.clientY,
+					this.lastTeam,
+				);
+				if (mm) {
+					this.pendingMoveWorld = mm;
+					this.renderer.spawnClickMarker(mm);
 					return;
 				}
 				this.rightHeld = true;
@@ -152,22 +164,74 @@ export class DesktopInputController {
 		});
 	}
 
+	peekAim(player: ChampionState): AimPreview {
+		this.lastTeam = player.team;
+		if (
+			player.deadTimer > 0 ||
+			!this.heldCastSlot ||
+			player.abilityLevels[this.heldCastSlot] <= 0 ||
+			player.abilityCooldowns[this.heldCastSlot] > 0.05 ||
+			player.mana <
+				getChampionSpec(player.specId).abilities[this.heldCastSlot].manaCost
+		) {
+			return {
+				active: false,
+				dir: { x: 0, y: 0 },
+				range: 0,
+				radius: 0,
+				cancelled: false,
+			};
+		}
+		const cursorWorld = this.renderer.screenToWorld(
+			this.cursorScreen.x,
+			this.cursorScreen.y,
+			player.team,
+		);
+		const dir = normalize({
+			x: cursorWorld.x - player.pos.x,
+			y: cursorWorld.y - player.pos.y,
+		});
+		const ab = getChampionSpec(player.specId).abilities[this.heldCastSlot];
+		return {
+			active: true,
+			dir: toWorldDir(dir, player.team),
+			range: ab.range || 160,
+			radius: ab.radius ?? 80,
+			cancelled: false,
+			shape:
+				ab.kind === "aoe_zone"
+					? "circle"
+					: ab.kind === "cone_cleave"
+						? "cone"
+						: "line",
+		};
+	}
+
 	consume(player: ChampionState): DesktopInputResult {
+		this.lastTeam = player.team;
 		const now = performance.now();
-		if (this.rightHeld && !this.pendingMove && now - this.lastHeldEmit >= 55) {
+		if (
+			this.rightHeld &&
+			!this.pendingMove &&
+			!this.pendingMoveWorld &&
+			now - this.lastHeldEmit >= 55
+		) {
 			this.pendingMove = { ...this.cursorScreen };
 			this.lastHeldEmit = now;
 		}
-		const moveTarget = this.pendingMove
-			? this.renderer.screenToWorld(
-					this.pendingMove.x,
-					this.pendingMove.y,
-					player.team,
-				)
-			: undefined;
-		if (moveTarget) {
+		const moveTarget =
+			this.pendingMoveWorld ??
+			(this.pendingMove
+				? this.renderer.screenToWorld(
+						this.pendingMove.x,
+						this.pendingMove.y,
+						player.team,
+					)
+				: undefined);
+		if (moveTarget && this.pendingMove) {
 			this.renderer.spawnClickMarker(moveTarget);
 		}
+		this.pendingMoveWorld = null;
 		const cursorWorld = this.renderer.screenToWorld(
 			this.cursorScreen.x,
 			this.cursorScreen.y,
@@ -181,6 +245,7 @@ export class DesktopInputController {
 		const stopNow = this.pendingStop;
 		const rawCast = this.pendingCast;
 		const castSlot =
+			player.deadTimer <= 0 &&
 			rawCast &&
 			player.abilityLevels[rawCast] > 0 &&
 			player.abilityCooldowns[rawCast] <= 0.05 &&

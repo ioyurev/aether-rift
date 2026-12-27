@@ -146,6 +146,24 @@ export class ArenaRenderer {
 		return true;
 	}
 
+	minimapToWorld(
+		clientX: number,
+		clientY: number,
+		viewerTeam: Team,
+	): Vec2 | null {
+		const { x0, y0, s } = this.getMinimapRect();
+		if (clientX < x0 || clientY < y0 || clientX > x0 + s || clientY > y0 + s) {
+			return null;
+		}
+		return toWorldCoords(
+			{
+				x: ((clientX - x0) / s) * MAP_SIZE,
+				y: ((clientY - y0) / s) * MAP_SIZE,
+			},
+			viewerTeam,
+		);
+	}
+
 	clearMinimapPeek(): void {
 		this.minimapPeek = null;
 	}
