@@ -27,8 +27,6 @@ export class TrysteroRoomConnector {
 	private room: Room | null = null;
 	private pingTimer: number | null = null;
 	private sendRoomFn: ((json: string, target?: string) => void) | null = null;
-	private sendGameFn: ((buf: ArrayBuffer, target?: string) => void) | null =
-		null;
 	private selfId = "";
 
 	getSelfId(): string {
@@ -37,10 +35,6 @@ export class TrysteroRoomConnector {
 
 	sendRoomJson(json: string, targetPeerId?: string): void {
 		this.sendRoomFn?.(json, targetPeerId);
-	}
-
-	sendGameBinary(buf: ArrayBuffer, targetPeerId?: string): void {
-		this.sendGameFn?.(buf, targetPeerId);
 	}
 
 	private readLocalMetrics(peerId: string, avgRttMs: number): HostCandidate {
@@ -93,9 +87,6 @@ export class TrysteroRoomConnector {
 		this.selfId = self.peerId;
 		this.sendRoomFn = (json, target) => {
 			void roomAction.send(json, target ? { target } : undefined);
-		};
-		this.sendGameFn = (buf, target) => {
-			void action.send(buf, target ? { target } : undefined);
 		};
 
 		const peers = new Set<string>();

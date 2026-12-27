@@ -163,4 +163,52 @@ describe("Keystone runes and 10-champion defaults", () => {
 			expect(getKeystoneSpec(id).name.length).toBeGreaterThan(0);
 		}
 	});
+
+	it("applies burst keystone proc, vamp healing, and anti-heal grievous wounds in combat", async () => {
+		const { MAP_WALLS } = await import("../src/core/map");
+		const { createNavGrid } = await import("../src/core/navgrid");
+		const { SIM_TICK_DT, stepSimulation } = await import(
+			"../src/core/simulation"
+		);
+		const grid = createNavGrid(MAP_WALLS);
+		const state = createMatchState([
+			{
+				id: "a",
+				specId: "veyra",
+				team: "blue",
+				role: "bot",
+				keystone: "burst",
+			},
+			{
+				id: "b",
+				specId: "thorn",
+				team: "red",
+				role: "top",
+				keystone: "sustained",
+			},
+		]);
+		const a = state.champions[0];
+		const b = state.champions[1];
+		if (!a || !b) {
+			return;
+		}
+		a.pos = { x: 2000, y: 2000 };
+		b.pos = { x: 2150, y: 2000 };
+		a.hp = 300;
+		a.vampPct = 20;
+		a.hasAntiHeal = true;
+
+		for (let i = 0; i < 3; i += 1) {
+			a.attackCooldown = 0;
+			stepSimulation(
+				state,
+				[{ championId: "a", attackPressed: true }],
+				SIM_TICK_DT,
+				grid,
+			);
+		}
+		expect(a.hp).toBeGreaterThan(300);
+		expect(a.keystoneCd).toBeGreaterThan(0);
+		expect(b.buffs.some((bf) => bf.kind === "grievous_wounds")).toBe(true);
+	});
 });

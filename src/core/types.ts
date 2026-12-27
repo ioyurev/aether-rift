@@ -6,6 +6,7 @@ type CcType = "stun" | "root" | "slow" | "silence" | "knockback" | "stasis";
 export type AbilitySlot = "q" | "w" | "e" | "r";
 export type SummonerSpellId = "flash" | "heal" | "smite" | "ignite";
 type FocusPreference = "auto" | "minion" | "tower";
+type KeystoneType = "sustained" | "burst" | "tempo" | "bulwark" | "aegis";
 
 export interface Vec2 {
 	readonly x: number;
@@ -152,6 +153,14 @@ export interface ChampionState {
 	moveSpeed: number;
 	attackRange: number;
 	attackSpeed: number;
+	critPct: number;
+	vampPct: number;
+	abilityHaste: number;
+	armorPenPct: number;
+	hasAntiHeal: boolean;
+	keystone: KeystoneType;
+	keystoneStacks: number;
+	keystoneCd: number;
 	radius: number;
 	level: number;
 	xp: number;
@@ -286,6 +295,7 @@ export interface MatchParticipantConfig {
 	readonly specId: string;
 	readonly team: Team;
 	readonly role: Role;
+	readonly keystone?: KeystoneType;
 	readonly summonerSpells?: [SummonerSpellId, SummonerSpellId];
 }
 

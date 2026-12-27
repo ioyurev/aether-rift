@@ -6,7 +6,12 @@ import {
 } from "./core/bots";
 import { getChampionSpec } from "./core/champions";
 import { AdvisorSession, type EnemySummary } from "./core/item-advisor";
-import { canBuyItem, getItemSpec, type ItemSpec } from "./core/items";
+import {
+	canBuyItem,
+	computeItemBonuses,
+	getItemSpec,
+	type ItemSpec,
+} from "./core/items";
 import {
 	createWorldState,
 	damageMonster,
@@ -818,8 +823,9 @@ document.addEventListener(
 	{ once: true },
 );
 
-function applyItemStats(
+function syncOwnedItemEffects(
 	player: ChampionState,
+	ownedIds: readonly string[],
 	item: ItemSpec,
 	sign: 1 | -1,
 ): void {
@@ -838,6 +844,12 @@ function applyItemStats(
 	player.armor += (item.stats.armor ?? 0) * sign;
 	player.mr += (item.stats.mr ?? 0) * sign;
 	player.moveSpeed += (item.stats.moveSpeed ?? 0) * sign;
+	const bonuses = computeItemBonuses(ownedIds);
+	player.critPct = bonuses.critPct;
+	player.vampPct = bonuses.vampPct;
+	player.abilityHaste = bonuses.abilityHaste;
+	player.armorPenPct = bonuses.armorPenPct;
+	player.hasAntiHeal = bonuses.hasAntiHeal;
 }
 
 function buildEnemyList(enemies: readonly ChampionState[]): EnemySummary[] {
@@ -879,7 +891,7 @@ function startMatch(
 	strings: Readonly<UiStrings>,
 	specId: string,
 	team: Team,
-	_keystone: KeystoneId,
+	keystone: KeystoneId,
 	spell2: SummonerSpellId,
 	p2p?: P2pRuntime,
 	localNickname = "Игрок",
@@ -911,6 +923,7 @@ function startMatch(
 			specId,
 			team,
 			role: playerRole,
+			keystone,
 			summonerSpells: ["flash", spell2] as [SummonerSpellId, SummonerSpellId],
 		},
 		...allySpecs.map((id, i) => ({
@@ -960,7 +973,7 @@ function startMatch(
 		player.gold -= item.cost;
 		ownedIds.push(item.id);
 		lastBoughtId = item.id;
-		applyItemStats(player, item, 1);
+		syncOwnedItemEffects(player, ownedIds, item, 1);
 	};
 
 	const sellItem = (itemId: string): void => {
@@ -974,7 +987,7 @@ function startMatch(
 		const item = getItemSpec(itemId);
 		ownedIds.splice(idx, 1);
 		player.gold += Math.round(item.cost * 0.7);
-		applyItemStats(player, item, -1);
+		syncOwnedItemEffects(player, ownedIds, item, -1);
 		if (lastBoughtId === itemId) {
 			lastBoughtId = null;
 		}
@@ -991,7 +1004,7 @@ function startMatch(
 		const item = getItemSpec(lastBoughtId);
 		ownedIds.splice(idx, 1);
 		player.gold += item.cost;
-		applyItemStats(player, item, -1);
+		syncOwnedItemEffects(player, ownedIds, item, -1);
 		lastBoughtId = null;
 	};
 

@@ -64,6 +64,14 @@ export function createMatchState(
 			moveSpeed: spec.moveSpeed,
 			attackRange: spec.attackRange,
 			attackSpeed: spec.attackSpeed,
+			critPct: 0,
+			vampPct: 0,
+			abilityHaste: 0,
+			armorPenPct: 0,
+			hasAntiHeal: false,
+			keystone: p.keystone ?? "sustained",
+			keystoneStacks: 0,
+			keystoneCd: 0,
 			radius: CHAMPION_RADIUS,
 			level: 1,
 			xp: 0,
@@ -426,7 +434,48 @@ function performAutoAttack(
 	const hitChamp = (target: ChampionState): void => {
 		faceToward(target.pos);
 		pushFx(target.pos);
-		applyDamage(state, target, champ.ad, "physical", champ.id);
+		const isCrit =
+			champ.critPct > 0 &&
+			(state.tick + champ.kills) %
+				Math.max(1, Math.round(100 / champ.critPct)) ===
+				0;
+		const sustainedBonus =
+			champ.keystone === "sustained" ? champ.keystoneStacks * 4 : 0;
+		const rawDmg = (champ.ad + sustainedBonus) * (isCrit ? 1.75 : 1);
+		const dealt = applyDamage(
+			state,
+			target,
+			rawDmg,
+			"physical",
+			champ.id,
+			Math.min(0.6, champ.armorPenPct / 100),
+		);
+		if (champ.vampPct > 0 && dealt > 0) {
+			applyHeal(champ, dealt * (champ.vampPct / 100));
+		}
+		if (champ.hasAntiHeal) {
+			target.buffs.push({ kind: "grievous_wounds", remaining: 3, value: 0.5 });
+		}
+		if (champ.keystone === "sustained") {
+			champ.keystoneStacks = Math.min(6, champ.keystoneStacks + 1);
+			if (champ.keystoneStacks >= 6 && dealt > 0) {
+				applyHeal(champ, dealt * 0.1);
+			}
+		} else if (champ.keystone === "burst" && champ.keystoneCd <= 0) {
+			champ.keystoneStacks += 1;
+			if (champ.keystoneStacks >= 3) {
+				champ.keystoneStacks = 0;
+				champ.keystoneCd = 12;
+				applyDamage(state, target, 45 + champ.level * 12, "magic", champ.id);
+			}
+		} else if (champ.keystone === "tempo") {
+			champ.keystoneStacks = Math.min(6, champ.keystoneStacks + 1);
+			champ.buffs.push({
+				kind: "attack_speed",
+				remaining: 3,
+				value: 0.06 * champ.keystoneStacks,
+			});
+		}
 		if (champ.specId === "veyra") {
 			champ.passiveStacks = Math.min(4, champ.passiveStacks + 1);
 			target.statuses.push({ type: "slow", remaining: 1.0, magnitude: 0.12 });
@@ -542,6 +591,7 @@ export function stepSimulation(
 		champ.xp += PASSIVE_XP_PER_SEC * dt;
 		champ.mana = Math.min(champ.maxMana, champ.mana + champ.manaRegen * dt);
 		champ.attackCooldown = Math.max(0, champ.attackCooldown - dt);
+		champ.keystoneCd = Math.max(0, champ.keystoneCd - dt);
 
 		for (const slot of [
 			"q",

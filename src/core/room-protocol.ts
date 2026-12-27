@@ -235,6 +235,7 @@ export function buildMatchParticipantsFromRoom(
 		specId: s.specId,
 		team: s.team,
 		role: s.role,
+		keystone: s.keystone,
 		summonerSpells: ["flash", s.spell2],
 	}));
 }

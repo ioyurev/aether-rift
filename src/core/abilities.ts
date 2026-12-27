@@ -228,10 +228,18 @@ export function castAbility(
 				applyHeal(ally, spec.heal + caster.ap * 0.35);
 			}
 			if (spec.shield) {
+				const aegisBonus =
+					caster.keystone === "aegis" ? 35 + caster.level * 5 : 0;
 				ally.buffs.push({
 					kind: "shield",
 					remaining: spec.buffDuration ?? 3,
-					value: spec.shield,
+					value: spec.shield + aegisBonus,
+				});
+			} else if (caster.keystone === "aegis" && spec.heal) {
+				ally.buffs.push({
+					kind: "shield",
+					remaining: 2.5,
+					value: 35 + caster.level * 5,
 				});
 			}
 			break;
@@ -322,6 +330,14 @@ export function castAbility(
 						remaining: spec.ccDuration,
 						magnitude: spec.ccMagnitude ?? 0.3,
 					});
+					if (caster.keystone === "bulwark" && caster.keystoneCd <= 0) {
+						caster.buffs.push({
+							kind: "armor_mr",
+							remaining: 2.5,
+							value: 30 + caster.level * 2,
+						});
+						caster.keystoneCd = 15;
+					}
 				}
 				if (spec.pullDistance && d > 1) {
 					const pullDir = normalize({
@@ -402,7 +418,8 @@ export function castAbility(
 	}
 
 	caster.mana -= spec.manaCost;
-	caster.abilityCooldowns[spec.slot] = spec.cooldown;
+	const hasteMult = 100 / (100 + Math.max(0, caster.abilityHaste));
+	caster.abilityCooldowns[spec.slot] = Math.max(1.2, spec.cooldown * hasteMult);
 	caster.recallRemaining = 0;
 	return true;
 }

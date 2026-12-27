@@ -8,15 +8,6 @@ export interface UiStrings {
 	readonly tagline: string;
 	readonly rotateTitle: string;
 	readonly rotateHint: string;
-	readonly statusHeading: string;
-	readonly statusBody: string;
-	readonly enterMatchDisabled: string;
-	readonly enterMatchReason: string;
-	readonly fullscreenEnter: string;
-	readonly fullscreenExit: string;
-	readonly fullscreenUnsupported: string;
-	readonly guideToggleShow: string;
-	readonly guideToggleHide: string;
 	readonly controlsHeading: string;
 	readonly p2pHeading: string;
 	readonly p2pSummary: string;
@@ -30,17 +21,6 @@ export const RU_STRINGS: Readonly<UiStrings> = {
 	rotateTitle: "Поверните устройство горизонтально",
 	rotateHint:
 		"Интерфейс арены рассчитан на альбомную ориентацию для управления двумя большими пальцами.",
-	statusHeading: "Этап сборки: срез 1 — живая 3-линейная арена",
-	statusBody:
-		"Доступен тестовый матч на 3-линейной карте с волнами миньонов, башнями, поворотом 180° для красной команды, сенсорным и десктопным управлением. Магазин, лес, боты 5v5 и P2P подключаются в следующих срезах.",
-	enterMatchDisabled: "Начать матч",
-	enterMatchReason:
-		"Базу игра назначает автоматически — союзники всегда отображаются синими внизу слева.",
-	fullscreenEnter: "На весь экран",
-	fullscreenExit: "Выйти из полного экрана",
-	fullscreenUnsupported: "Полный экран не поддерживается браузером",
-	guideToggleShow: "Показать справку по управлению и P2P",
-	guideToggleHide: "Скрыть справку",
 	controlsHeading: "Управление",
 	p2pHeading: "Сетевая игра без сервера",
 	p2pSummary:
