@@ -17,6 +17,7 @@ import {
 	type VisionState,
 } from "../core/vision";
 import {
+	drawChampionMinimapPortrait,
 	drawChampionUnit,
 	drawJungleUnit,
 	drawMinionUnit,
@@ -966,21 +967,19 @@ export class ArenaRenderer {
 				continue;
 			}
 			const p = toClientCoords(this.smoothPos.get(c.id) ?? c.pos, viewerTeam);
-			ctx.fillStyle =
-				c.id === player.id
-					? "#fff3b0"
-					: c.team === viewerTeam
-						? "#4ea8de"
-						: "#ff6b6b";
-			ctx.beginPath();
-			ctx.arc(
+			const spec = getChampionSpec(c.specId);
+			const isPlayer = c.id === player.id;
+			const portraitRadius =
+				s <= 100 ? (isPlayer ? 5.5 : 4.5) : isPlayer ? 7.5 : 6.2;
+			drawChampionMinimapPortrait(
+				ctx,
+				spec,
 				x0 + p.x * k,
 				y0 + p.y * k,
-				c.id === player.id ? 4 : 3,
-				0,
-				Math.PI * 2,
+				portraitRadius,
+				isPlayer,
+				c.team === viewerTeam,
 			);
-			ctx.fill();
 		}
 		ctx.restore();
 	}

@@ -285,3 +285,91 @@ export function getBuyableItems(
 ): ItemSpec[] {
 	return ITEMS.filter((item) => canBuyItem(ownedIds, gold, item));
 }
+
+export interface AggregatedItemBonuses {
+	readonly ad: number;
+	readonly ap: number;
+	readonly hp: number;
+	readonly mana: number;
+	readonly armor: number;
+	readonly mr: number;
+	readonly moveSpeed: number;
+	readonly attackSpeedPct: number;
+	readonly critPct: number;
+	readonly abilityHaste: number;
+	readonly armorPen: number;
+	readonly armorPenPct: number;
+	readonly vampPct: number;
+	readonly hasAntiHeal: boolean;
+	readonly hasBurn: boolean;
+	readonly hasSunAura: boolean;
+}
+
+export function computeItemBonuses(
+	ownedIds: readonly string[],
+): AggregatedItemBonuses {
+	let ad = 0;
+	let ap = 0;
+	let hp = 0;
+	let mana = 0;
+	let armor = 0;
+	let mr = 0;
+	let moveSpeed = 0;
+	let attackSpeedPct = 0;
+	let critPct = 0;
+	let abilityHaste = 0;
+	let armorPen = 0;
+	let armorPenPct = 0;
+	let vampPct = 0;
+	let hasAntiHeal = false;
+	let hasBurn = false;
+	let hasSunAura = false;
+
+	for (const id of ownedIds) {
+		const item = ITEM_MAP.get(id);
+		if (!item) {
+			continue;
+		}
+		ad += item.stats.ad ?? 0;
+		ap += item.stats.ap ?? 0;
+		hp += item.stats.hp ?? 0;
+		mana += item.stats.mana ?? 0;
+		armor += item.stats.armor ?? 0;
+		mr += item.stats.mr ?? 0;
+		moveSpeed += item.stats.moveSpeed ?? 0;
+		attackSpeedPct += item.stats.attackSpeedPct ?? 0;
+		critPct += item.stats.critPct ?? 0;
+		abilityHaste += item.stats.abilityHaste ?? 0;
+		armorPen += item.stats.armorPen ?? 0;
+		armorPenPct += item.stats.armorPenPct ?? 0;
+		vampPct += item.stats.vampPct ?? 0;
+		if (item.tags.includes("anti_heal")) {
+			hasAntiHeal = true;
+		}
+		if (item.id === "aether_rod") {
+			hasBurn = true;
+		}
+		if (item.id === "sun_carapace") {
+			hasSunAura = true;
+		}
+	}
+
+	return {
+		ad,
+		ap,
+		hp,
+		mana,
+		armor,
+		mr,
+		moveSpeed,
+		attackSpeedPct,
+		critPct,
+		abilityHaste,
+		armorPen,
+		armorPenPct,
+		vampPct,
+		hasAntiHeal,
+		hasBurn,
+		hasSunAura,
+	};
+}

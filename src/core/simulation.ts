@@ -226,6 +226,9 @@ function handleMinionDeath(
 		if (dist(champ.pos, minion.pos) <= 520) {
 			if (!killer) {
 				champ.gold += Math.round(minion.goldValue * 0.4);
+			} else if (champ.role === "support") {
+				// Support passive gold sharing when allied lane partner last-hits
+				champ.gold += Math.round(minion.goldValue * 0.5);
 			}
 			champ.xp += Math.round(minion.xpValue * 0.65);
 		}

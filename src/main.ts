@@ -1405,4 +1405,12 @@ function startMatch(
 	rafId = requestAnimationFrame(frame);
 }
 
+if ("serviceWorker" in navigator && window.location.protocol === "https:") {
+	window.addEventListener("load", () => {
+		void navigator.serviceWorker.register("./sw.js").catch(() => {
+			// ignore offline or restricted registration error
+		});
+	});
+}
+
 mountShell(appRoot, RU_STRINGS);

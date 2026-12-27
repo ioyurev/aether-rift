@@ -6,6 +6,7 @@ import {
 } from "../src/core/item-advisor";
 import {
 	canBuyItem,
+	computeItemBonuses,
 	getBuyableItems,
 	getItemSpec,
 	getItemStatEfficiency,
@@ -51,6 +52,15 @@ describe("18-item shop and gold efficiency invariants", () => {
 		expect(
 			getBuyableItems(fiveMain, 5000).every((i) => i.category === "boots"),
 		).toBe(true);
+		const bonuses = computeItemBonuses([
+			"thorn_aegis",
+			"aether_rod",
+			"sun_carapace",
+		]);
+		expect(bonuses.hasAntiHeal).toBe(true);
+		expect(bonuses.hasBurn).toBe(true);
+		expect(bonuses.hasSunAura).toBe(true);
+		expect(bonuses.ap).toBe(72);
 	});
 });
 

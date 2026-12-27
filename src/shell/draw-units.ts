@@ -418,3 +418,61 @@ export function drawChampionUnit(
 	}
 	ctx.restore();
 }
+
+export function drawChampionMinimapPortrait(
+	ctx: CanvasRenderingContext2D,
+	spec: ChampionSpec,
+	x: number,
+	y: number,
+	radius: number,
+	isPlayer: boolean,
+	isAlly: boolean,
+): void {
+	ctx.save();
+	ctx.translate(x, y);
+
+	// Outer team ring
+	ctx.fillStyle = "#0b1119";
+	ctx.strokeStyle = isPlayer ? "#ffe082" : isAlly ? "#54b8ff" : "#ff6b74";
+	ctx.lineWidth = isPlayer ? 2.2 : 1.7;
+	ctx.beginPath();
+	ctx.arc(0, 0, radius + 1.5, 0, Math.PI * 2);
+	ctx.fill();
+	ctx.stroke();
+
+	// Champion silhouette emblem inside portrait circle
+	const sides =
+		spec.silhouette === "octagon"
+			? 8
+			: spec.silhouette === "flower"
+				? 7
+				: spec.silhouette === "hexagon"
+					? 6
+					: spec.silhouette === "star" || spec.silhouette === "wings"
+						? 5
+						: spec.silhouette === "triangle"
+							? 3
+							: 4;
+	ctx.fillStyle = spec.colorPrimary;
+	ctx.beginPath();
+	for (let i = 0; i < sides; i += 1) {
+		const a = (i * Math.PI * 2) / sides - Math.PI / 2;
+		const r = radius * 0.85;
+		const px = Math.cos(a) * r;
+		const py = Math.sin(a) * r;
+		if (i === 0) {
+			ctx.moveTo(px, py);
+		} else {
+			ctx.lineTo(px, py);
+		}
+	}
+	ctx.closePath();
+	ctx.fill();
+
+	// Inner accent core dot
+	ctx.fillStyle = spec.colorAccent;
+	ctx.beginPath();
+	ctx.arc(0, 0, Math.max(1.4, radius * 0.28), 0, Math.PI * 2);
+	ctx.fill();
+	ctx.restore();
+}

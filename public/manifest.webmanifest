@@ -6,5 +6,13 @@
 	"display": "fullscreen",
 	"orientation": "landscape",
 	"background_color": "#11161d",
-	"theme_color": "#11161d"
+	"theme_color": "#11161d",
+	"icons": [
+		{
+			"src": "./icon.svg",
+			"sizes": "any",
+			"type": "image/svg+xml",
+			"purpose": "any maskable"
+		}
+	]
 }
