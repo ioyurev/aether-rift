@@ -8,6 +8,7 @@ import {
 } from "../i18n/lore";
 import { createAbilityIcon } from "./ability-icons";
 import { createIcon } from "./icons";
+import { createStatChips } from "./stat-badges";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -167,13 +168,23 @@ export class ChampionOverlay {
 			b.type = "button";
 			b.className =
 				spec.id === this.selectedSpecId ? "champ-tile is-active" : "champ-tile";
+			const ROLE_SHORT: Readonly<Record<string, string>> = {
+				top: "Верх",
+				jungle: "Лес",
+				mid: "Центр",
+				bot: "Стрелок",
+				support: "Поддержка",
+			};
 			const label = document.createElement("span");
 			label.className = "item-head-row";
 			label.append(
 				createIcon(`lane_${spec.role}`, 13),
 				document.createTextNode(spec.name),
 			);
-			b.append(createChampionEmblem(spec, 38), label);
+			const roleLbl = document.createElement("small");
+			roleLbl.className = "champ-tile-role";
+			roleLbl.textContent = ROLE_SHORT[spec.role] ?? spec.role;
+			b.append(createChampionEmblem(spec, 38), label, roleLbl);
 			b.addEventListener("click", () => {
 				this.selectedSpecId = spec.id;
 				this.selectedKeystone =
@@ -213,10 +224,27 @@ export class ChampionOverlay {
 		const bio = document.createElement("p");
 		bio.className = "lore-line";
 		bio.textContent = lore?.bio ?? "";
-		const sub = document.createElement("p");
-		sub.className = "hint-line";
-		sub.textContent = `${active.isMelee ? "Ближний бой" : "Дальний бой"} · HP ${active.maxHp} · Мана ${active.maxMana} · AD ${active.ad} · AP ${active.ap} · Броня ${active.armor} · МР ${active.mr} · Скор. ${active.moveSpeed} · Дальн. ${active.attackRange}`;
-		dTitle.append(h3, bio, sub);
+		const statRow = createStatChips([
+			{ icon: "♥", label: "HP", value: String(active.maxHp), tone: "hp" },
+			{ icon: "◆", label: "Мана", value: String(active.maxMana), tone: "mana" },
+			{ icon: "⚔", label: "AD", value: String(active.ad), tone: "ad" },
+			{ icon: "✦", label: "AP", value: String(active.ap), tone: "ap" },
+			{ icon: "🛡", label: "Броня", value: String(active.armor), tone: "armor" },
+			{ icon: "◈", label: "МР", value: String(active.mr), tone: "mr" },
+			{
+				icon: "»",
+				label: "Скор.",
+				value: String(active.moveSpeed),
+				tone: "speed",
+			},
+			{
+				icon: "◎",
+				label: active.isMelee ? "Ближ." : "Дальн.",
+				value: String(active.attackRange),
+				tone: "cd",
+			},
+		]);
+		dTitle.append(h3, bio, statRow);
 		dHead.append(createChampionEmblem(active, 52), dTitle);
 
 		const bars = document.createElement("div");
@@ -250,14 +278,40 @@ export class ChampionOverlay {
 		for (const slot of ["q", "w", "e", "r"] as const) {
 			const ab = active.abilities[slot];
 			const row = document.createElement("div");
-			row.className = "ab-item item-head-row";
-			const desc = ABILITY_DESCRIPTIONS[ab.id] ?? "";
-			row.replaceChildren(
+			row.className = "ab-item";
+			const headRow = document.createElement("div");
+			headRow.className = "item-head-row";
+			const chips: Parameters<typeof createStatChips>[0][number][] = [
+				{
+					icon: "⏱",
+					label: "КД",
+					value: `${ab.cooldown}с`,
+					tone: "cd" as const,
+				},
+				{
+					icon: "◆",
+					label: "",
+					value: `${ab.manaCost}`,
+					tone: "mana" as const,
+				},
+			];
+			if (ab.baseDamage > 0) {
+				chips.push({
+					icon: ab.damageType === "magic" ? "✦" : "⚔",
+					label: "Урон",
+					value: String(ab.baseDamage),
+					tone: ab.damageType === "magic" ? ("ap" as const) : ("ad" as const),
+				});
+			}
+			headRow.append(
 				createAbilityIcon(active.id, slot, 24),
-				document.createTextNode(
-					`${slot.toUpperCase()} · ${ab.name} (КД ${ab.cooldown} с, мана ${ab.manaCost}) — ${desc}`,
-				),
+				document.createTextNode(`${slot.toUpperCase()} · ${ab.name}`),
+				createStatChips(chips),
 			);
+			const descEl = document.createElement("div");
+			descEl.className = "hint-line";
+			descEl.textContent = ABILITY_DESCRIPTIONS[ab.id] ?? "";
+			row.replaceChildren(headRow, descEl);
 			abList.append(row);
 		}
 		this.dossierEl.replaceChildren(dHead, bars, abList);

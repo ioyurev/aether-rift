@@ -861,13 +861,108 @@ body {
 	position: fixed;
 	left: 50%;
 	top: 50%;
-	width: 0;
-	height: 0;
+	width: 236px;
+	height: 236px;
+	transform: translate(-50%, -50%);
 	z-index: 95;
 	pointer-events: none;
 	display: flex;
 	align-items: center;
 	justify-content: center;
+}
+
+.radial-wheel svg {
+	flex-shrink: 0;
+}
+
+.enemy-target-fan {
+	position: absolute;
+	right: 254px;
+	bottom: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	pointer-events: auto;
+}
+
+.enemy-fan-btn {
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border-radius: 50%;
+	border: 2px solid #e06c75;
+	background: rgba(16, 22, 32, 0.92);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+}
+
+.enemy-fan-btn.is-locked-target {
+	border-color: #ffe082;
+	box-shadow: 0 0 10px rgba(255, 224, 130, 0.85);
+}
+
+.champ-tile-role {
+	font-size: 10px;
+	color: #8fb4d9;
+}
+
+.stat-chips-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 3px 0;
+}
+
+.stat-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 1px 6px;
+	border-radius: 5px;
+	font-size: 10px;
+	font-weight: 700;
+	background: #172230;
+	border: 1px solid #324052;
+	color: #e6eef8;
+}
+
+.stat-chip.is-hp {
+	border-color: #4fd18b;
+	color: #8ff0bb;
+}
+
+.stat-chip.is-mana,
+.stat-chip.is-cd {
+	border-color: #4ea8de;
+	color: #8fd3ff;
+}
+
+.stat-chip.is-ad {
+	border-color: #f4a261;
+	color: #ffd0a6;
+}
+
+.stat-chip.is-ap {
+	border-color: #b06bf5;
+	color: #e0c3fc;
+}
+
+.stat-chip.is-armor,
+.stat-chip.is-mr {
+	border-color: #8fa3bd;
+	color: #d6e2f0;
+}
+
+.stat-chip.is-speed {
+	border-color: #52d1dc;
+	color: #a6f4fc;
+}
+
+.stat-chip.is-gold {
+	border-color: #f2c96b;
+	color: #ffe6a3;
 }
 
 .radial-center {
@@ -1198,7 +1293,7 @@ body {
 	}
 
 	.chat-feed {
-		top: 204px;
+		top: 234px;
 		left: 6px;
 		max-width: 185px;
 		gap: 2px;

@@ -247,8 +247,10 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	const helpModal = wrapModal("Справка и лор", helpBox);
 	const audioModal = wrapModal(
 		"Настройки",
-		createSettingsPanel(appAudio, gameplaySettings, () => {
-			// live state updated in place
+		createSettingsPanel(appAudio, gameplaySettings, (next) => {
+			if (next.nickname) {
+				playerNick = next.nickname;
+			}
 		}),
 	);
 
@@ -260,13 +262,16 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	let roomState: RoomState | null = null;
 	let countdownTimer: number | null = null;
 	let myPeerId = "local";
-	let playerNick = "Игрок";
-	try {
-		playerNick =
-			window.localStorage.getItem("aether_rift_nick_v1") ||
-			`Боец_${Math.floor(Math.random() * 90 + 10)}`;
-	} catch {
-		// ignore storage errors
+	let playerNick = gameplaySettings.nickname || "Игрок";
+	if (!gameplaySettings.nickname) {
+		try {
+			playerNick =
+				window.localStorage.getItem("aether_rift_nick_v1") ||
+				`Боец_${Math.floor(Math.random() * 90 + 10)}`;
+			gameplaySettings.nickname = playerNick;
+		} catch {
+			// ignore storage errors
+		}
 	}
 	let onClientSnapshot: ((buf: ArrayBuffer) => void) | null = null;
 
@@ -955,8 +960,8 @@ function startMatch(
 	const roles = ["top", "jungle", "mid", "bot", "support"] as const;
 	const playerRole: (typeof roles)[number] =
 		preferredRole ?? getChampionSpec(specId).role;
-	const allySpecs = roster.filter((id) => id !== specId);
-	const allyRoles = roles.filter((r) => r !== playerRole);
+	const allySpecs = roster.filter((id) => id !== specId).slice(0, 4);
+	const allyRoles = roles.filter((r) => r !== playerRole).slice(0, 4);
 	const localId = p2p?.localSlotId ?? "player";
 	const participants: readonly MatchParticipantConfig[] =
 		p2p?.canonicalParticipants ?? [
@@ -1414,7 +1419,13 @@ function startMatch(
 		lastTs = ts;
 		acc += dt;
 
-		mobileInput.sync(player, vision);
+		const visEnemiesNow = filterVisibleForTeam(
+			state,
+			vision,
+			player.team,
+			MAP_BUSHES,
+		).champions.filter((c) => c.team !== player.team);
+		mobileInput.sync(player, vision, visEnemiesNow);
 		const mobAim = mobileInput.peekAim();
 		const pcAim = desktopInput.peekAim(player);
 		let latestAim = mobAim.active ? mobAim : pcAim;
@@ -1441,10 +1452,12 @@ function startMatch(
 					m.attackPressed ||
 					d.attackPressed ||
 					(resolveIsDesktopUi(gameplaySettings.uiMode) && d.autoAcquire),
+				attackTargetId: m.attackTargetId,
 				focusPreference: m.focusPreference,
 				castSlot: m.castSlot ?? d.castSlot ?? pcCastSlot,
 				castDir: m.castDir ?? d.castDir,
 				castPos: d.castPos,
+				castTargetId: m.attackTargetId,
 				summonerIndex: m.summonerIndex ?? d.summonerIndex ?? pcSummoner,
 				recall: m.recall || d.recall || pcRecall,
 				levelUpSlot: m.levelUpSlot ?? d.levelUpSlot ?? pcLevelSlot,
@@ -1756,9 +1769,10 @@ function startMatch(
 		} else {
 			renderer.setSpectateTarget(null);
 		}
+		const liveNick = gameplaySettings.nickname || localNickname;
 		const nickMap: Record<string, string> = p2p?.slotNicknames
-			? { ...p2p.slotNicknames }
-			: { [player.id]: localNickname };
+			? { ...p2p.slotNicknames, [player.id]: liveNick }
+			: { [player.id]: liveNick };
 		arenaRoot.classList.toggle("is-dead", player.deadTimer > 0);
 		renderer.render(
 			state,

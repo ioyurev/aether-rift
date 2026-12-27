@@ -1,5 +1,5 @@
 import { getChampionSpec } from "../core/champions";
-import { toWorldDir } from "../core/map";
+import { dist, toWorldDir } from "../core/map";
 import type {
 	AbilitySlot,
 	ChampionState,
@@ -9,6 +9,7 @@ import type {
 } from "../core/types";
 import { getChampionTrinket, type VisionState } from "../core/vision";
 import { createAbilityIcon } from "./ability-icons";
+import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { TRINKET_META } from "./loadout-ui";
 import type { AimPreview } from "./renderer";
@@ -22,6 +23,7 @@ export interface MobileInputResult {
 	readonly castSlot?: AbilitySlot;
 	readonly castDir?: Vec2;
 	readonly summonerIndex?: 0 | 1;
+	readonly attackTargetId?: string;
 	readonly trinketPos?: Vec2;
 	readonly recall: boolean;
 	readonly levelUpSlot?: AbilitySlot;
@@ -39,6 +41,8 @@ export class MobileInputController {
 	private readonly trinketBtn: HTMLButtonElement;
 	private readonly trinketCd: HTMLSpanElement;
 	private readonly spellCdLabels = new Map<string, HTMLSpanElement>();
+	private readonly enemyFan: HTMLDivElement;
+	private lockedTargetId: string | null = null;
 	private readonly atkBtn: HTMLButtonElement;
 	private readonly minionBtn: HTMLButtonElement;
 	private readonly towerBtn: HTMLButtonElement;
@@ -345,8 +349,10 @@ export class MobileInputController {
 		this.trinketBtn.addEventListener("pointerup", endTrinket);
 		this.trinketBtn.addEventListener("pointercancel", endTrinket);
 
+		this.enemyFan = document.createElement("div");
+		this.enemyFan.className = "enemy-target-fan";
 		this.summonerButtons = [s0, s1];
-		cluster.append(s0, s1, this.trinketBtn, this.cancelZone);
+		cluster.append(s0, s1, this.trinketBtn, this.enemyFan, this.cancelZone);
 		this.root.append(joyZone, cluster);
 	}
 
@@ -436,7 +442,42 @@ export class MobileInputController {
 		};
 	}
 
-	sync(player: ChampionState, vision?: VisionState): void {
+	getLockedTargetId(): string | null {
+		return this.lockedTargetId;
+	}
+
+	sync(
+		player: ChampionState,
+		vision?: VisionState,
+		visibleEnemies: readonly ChampionState[] = [],
+	): void {
+		const nearby = visibleEnemies
+			.filter((e) => e.deadTimer <= 0 && dist(player.pos, e.pos) <= 900)
+			.sort((a, b) => dist(player.pos, a.pos) - dist(player.pos, b.pos))
+			.slice(0, 4);
+		if (
+			this.lockedTargetId &&
+			!nearby.some((e) => e.id === this.lockedTargetId)
+		) {
+			this.lockedTargetId = null;
+		}
+		const fanNodes = nearby.map((e) => {
+			const spec = getChampionSpec(e.specId);
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.className =
+				this.lockedTargetId === e.id
+					? "enemy-fan-btn is-locked-target"
+					: "enemy-fan-btn";
+			btn.setAttribute("aria-label", `Цель: ${spec.name}`);
+			btn.append(createChampionEmblem(spec, 26));
+			btn.addEventListener("pointerdown", (ev) => {
+				ev.stopPropagation();
+				this.lockedTargetId = this.lockedTargetId === e.id ? null : e.id;
+			});
+			return btn;
+		});
+		this.enemyFan.replaceChildren(...fanNodes);
 		if (vision) {
 			const tid = getChampionTrinket(vision, player.id);
 			this.activeTrinketKind = tid;
@@ -656,6 +697,7 @@ export class MobileInputController {
 						? toWorldDir(this.moveClient, player.team)
 						: undefined,
 			summonerIndex: summoner ?? undefined,
+			attackTargetId: this.lockedTargetId ?? undefined,
 			trinketPos,
 			recall,
 			levelUpSlot: levelUpSlot ?? undefined,

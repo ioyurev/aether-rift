@@ -203,16 +203,27 @@ export function castAbility(
 				(spec.kind === "dash" && Boolean(spec.backwardDash)));
 		if (isOffensive) {
 			const searchRange = Math.max(spec.range, spec.radius ?? 0);
-			let bestPos: Vec2 | null = null;
+			const locked = targetId
+				? state.champions.find(
+						(e) =>
+							e.id === targetId &&
+							e.team !== caster.team &&
+							e.deadTimer <= 0 &&
+							dist(caster.pos, e.pos) <= searchRange + e.radius,
+					)
+				: undefined;
+			let bestPos: Vec2 | null = locked ? locked.pos : null;
 			let bestDist = Number.POSITIVE_INFINITY;
-			for (const enemy of state.champions) {
-				if (enemy.team === caster.team || enemy.deadTimer > 0) {
-					continue;
-				}
-				const d = dist(caster.pos, enemy.pos);
-				if (d <= searchRange + enemy.radius && d < bestDist) {
-					bestDist = d;
-					bestPos = enemy.pos;
+			if (!bestPos) {
+				for (const enemy of state.champions) {
+					if (enemy.team === caster.team || enemy.deadTimer > 0) {
+						continue;
+					}
+					const d = dist(caster.pos, enemy.pos);
+					if (d <= searchRange + enemy.radius && d < bestDist) {
+						bestDist = d;
+						bestPos = enemy.pos;
+					}
 				}
 			}
 			if (!bestPos) {

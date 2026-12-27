@@ -5,6 +5,7 @@ import { ITEM_LORE } from "../i18n/lore";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
 import { TRINKET_META } from "./loadout-ui";
+import { createStatChips } from "./stat-badges";
 
 interface ShopCallbacks {
 	readonly onBuy: (item: ItemSpec) => void;
@@ -192,12 +193,91 @@ export class ShopOverlay {
 			const nm = document.createElement("strong");
 			nm.textContent = item.name;
 			headRow.append(createItemIcon(item.id, 26), nm);
+			const statList: Array<{
+				icon: string;
+				label: string;
+				value: string;
+				tone:
+					| "hp"
+					| "mana"
+					| "ad"
+					| "ap"
+					| "armor"
+					| "mr"
+					| "speed"
+					| "cd"
+					| "gold";
+			}> = [{ icon: "◉", label: "", value: `${item.cost}g`, tone: "gold" }];
+			if (item.stats.ad) {
+				statList.push({
+					icon: "⚔",
+					label: "AD",
+					value: `+${item.stats.ad}`,
+					tone: "ad",
+				});
+			}
+			if (item.stats.ap) {
+				statList.push({
+					icon: "✦",
+					label: "AP",
+					value: `+${item.stats.ap}`,
+					tone: "ap",
+				});
+			}
+			if (item.stats.hp) {
+				statList.push({
+					icon: "♥",
+					label: "HP",
+					value: `+${item.stats.hp}`,
+					tone: "hp",
+				});
+			}
+			if (item.stats.mana) {
+				statList.push({
+					icon: "◆",
+					label: "Мана",
+					value: `+${item.stats.mana}`,
+					tone: "mana",
+				});
+			}
+			if (item.stats.armor) {
+				statList.push({
+					icon: "🛡",
+					label: "Бр",
+					value: `+${item.stats.armor}`,
+					tone: "armor",
+				});
+			}
+			if (item.stats.mr) {
+				statList.push({
+					icon: "◈",
+					label: "МР",
+					value: `+${item.stats.mr}`,
+					tone: "mr",
+				});
+			}
+			if (item.stats.moveSpeed) {
+				statList.push({
+					icon: "»",
+					label: "Ск",
+					value: `+${item.stats.moveSpeed}`,
+					tone: "speed",
+				});
+			}
+			if (item.stats.abilityHaste) {
+				statList.push({
+					icon: "⏱",
+					label: "Уск",
+					value: `+${item.stats.abilityHaste}`,
+					tone: "cd",
+				});
+			}
 			const meta = document.createElement("span");
-			meta.textContent = `${item.cost}g · ${item.passiveText}`;
+			meta.textContent = item.passiveText;
 			const flavor = document.createElement("span");
 			flavor.className = "lore-line";
 			flavor.textContent = ITEM_LORE[item.id] ?? "";
-			cell.append(headRow, meta, flavor);
+			cell.append(headRow, createStatChips(statList), meta, flavor);
 			cell.addEventListener("click", () => this.callbacks.onBuy(item));
 			return cell;
 		});

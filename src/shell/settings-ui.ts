@@ -8,6 +8,7 @@ export interface GameplaySettings {
 	simpleEffects: boolean;
 	autoBuyRecall: boolean;
 	uiMode: UiMode;
+	nickname: string;
 }
 
 const GAMEPLAY_KEY = "aether_rift_gameplay_v1";
@@ -18,6 +19,7 @@ const DEFAULT_GAMEPLAY: GameplaySettings = {
 	simpleEffects: false,
 	autoBuyRecall: true,
 	uiMode: "auto",
+	nickname: "",
 };
 
 export function resolveIsDesktopUi(mode: UiMode): boolean {
@@ -67,6 +69,10 @@ export function loadGameplaySettings(): GameplaySettings {
 				parsed.uiMode === "auto"
 					? parsed.uiMode
 					: DEFAULT_GAMEPLAY.uiMode,
+			nickname:
+				typeof parsed.nickname === "string"
+					? parsed.nickname.trim().slice(0, 18)
+					: "",
 		};
 	} catch {
 		return { ...DEFAULT_GAMEPLAY };
@@ -205,7 +211,23 @@ export function createSettingsPanel(
 		modeRow.append(b);
 	}
 	syncModeBtns();
-	gpBox.append(modeRow);
+	const nickRow = document.createElement("div");
+	nickRow.className = "picker-row";
+	const nickLbl = document.createElement("span");
+	nickLbl.textContent = "Никнейм:";
+	const nickInput = document.createElement("input");
+	nickInput.type = "text";
+	nickInput.name = "playerNickname";
+	nickInput.className = "room-input room-chat-input";
+	nickInput.maxLength = 18;
+	nickInput.placeholder = "Ваш ник в бою";
+	nickInput.value = gameplay.nickname;
+	nickInput.addEventListener("input", () => {
+		patchGp({ nickname: nickInput.value.trim().slice(0, 18) });
+	});
+	nickRow.append(nickLbl, nickInput);
+
+	gpBox.append(nickRow, modeRow);
 
 	root.append(audioBox, gpBox);
 	return root;
