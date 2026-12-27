@@ -52,7 +52,6 @@ import {
 	tickSignals,
 } from "./core/pings";
 import {
-	allPlayersReady,
 	appendRoomChat,
 	assignPeerToFreeSlot,
 	buildMatchParticipantsFromRoom,
@@ -268,7 +267,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	const localBuildHash =
 		typeof __BUILD_HASH__ !== "undefined" ? __BUILD_HASH__ : "dev";
 	let roomState: RoomState | null = null;
-	let countdownTimer: number | null = null;
 	let roomSyncTimer: number | null = null;
 	let myPeerId = "local";
 	let playerNick = gameplaySettings.nickname || "Игрок";
@@ -319,10 +317,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			return;
 		}
 		stopRoomSyncTimer();
-		if (countdownTimer !== null) {
-			window.clearInterval(countdownTimer);
-			countdownTimer = null;
-		}
 		roomState.started = true;
 		roomPanel.root.hidden = true;
 		stopBg();
@@ -370,48 +364,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			undefined,
 			mySlot.trinket ?? "ward",
 		);
-	};
-
-	const checkAutoCountdown = (): void => {
-		if (!roomState || activeLink?.role !== "host" || roomState.started) {
-			return;
-		}
-		if (allPlayersReady(roomState)) {
-			if (countdownTimer === null) {
-				roomState.countdownSec = 3;
-				countdownTimer = window.setInterval(() => {
-					if (!roomState || !allPlayersReady(roomState)) {
-						if (countdownTimer !== null) {
-							window.clearInterval(countdownTimer);
-							countdownTimer = null;
-						}
-						if (roomState) {
-							roomState.countdownSec = null;
-							broadcastRoom();
-							renderRoomPanel();
-						}
-						return;
-					}
-					roomState.countdownSec = Math.max(
-						0,
-						(roomState.countdownSec ?? 1) - 1,
-					);
-					if (roomState.countdownSec <= 0) {
-						roomState.started = true;
-						broadcastRoom();
-						window.setTimeout(broadcastRoom, 120);
-						launchRoomMatch();
-					} else {
-						broadcastRoom();
-						renderRoomPanel();
-					}
-				}, 1000);
-			}
-		} else if (countdownTimer !== null) {
-			window.clearInterval(countdownTimer);
-			countdownTimer = null;
-			roomState.countdownSec = null;
-		}
 	};
 
 	const sendRoomAction = (payload: Record<string, unknown>): void => {
@@ -503,7 +455,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			launchRoomMatch();
 			return;
 		}
-		checkAutoCountdown();
 		broadcastRoom();
 		renderRoomPanel();
 	};
@@ -565,7 +516,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			activeLink = link;
 			activeTrystero = trystero;
 			netCloseReason = null;
-			netRttMs = 0;
+			netRttMs = null;
 			myPeerId = trystero.getSelfId();
 			roomPanel.setTransportLabel(trystero.getTransportMode());
 			const heroForRoom = selectedSpec ?? "thorn";
@@ -1480,6 +1431,10 @@ function startMatch(
 		p2p?.link.role === "host" ? (p2p.remoteSlotId ?? "enemy_0") : null;
 	let netSeq = 0;
 	let netSendAcc = 0;
+	let lastRemoteInput: ClientInputPacket | null = null;
+	let lastRemoteInputAt = Number.NEGATIVE_INFINITY;
+	let lastSentInputSig = "";
+	let lastInputSendMs = 0;
 	if (p2p?.link.role === "client") {
 		p2p.setSnapshotListener((buf) => {
 			try {
@@ -1549,20 +1504,48 @@ function startMatch(
 			pcRecall = false;
 
 			if (p2p?.link.role === "client") {
-				netSeq = (netSeq + 1) & 0xffff;
-				p2p.link.send(
-					encodeClientInput({
-						seq: netSeq,
-						moveDir: cmd.moveDir,
-						attackPressed: Boolean(cmd.attackPressed),
-						focusPreference: cmd.focusPreference ?? "auto",
-						castSlot: cmd.castSlot,
-						castDir: cmd.castDir,
-						summonerIndex: cmd.summonerIndex,
-						recall: Boolean(cmd.recall),
-						levelUpSlot: cmd.levelUpSlot,
-					}),
+				const isWs = p2p.getTransportMode?.() === "ws-relay";
+				const hasOneShot = Boolean(
+					cmd.castSlot ||
+						cmd.summonerIndex !== undefined ||
+						cmd.recall ||
+						cmd.levelUpSlot,
 				);
+				const mx = cmd.moveDir ? Math.round(cmd.moveDir.x * 10) : 0;
+				const my = cmd.moveDir ? Math.round(cmd.moveDir.y * 10) : 0;
+				const sig = `${mx},${my}|${cmd.attackPressed ? 1 : 0}|${cmd.focusPreference ?? "auto"}`;
+				const nowMs = performance.now();
+				const shouldSend =
+					!isWs ||
+					hasOneShot ||
+					(sig !== lastSentInputSig && nowMs - lastInputSendMs >= 110) ||
+					nowMs - lastInputSendMs >= 400;
+				if (shouldSend) {
+					lastSentInputSig = sig;
+					lastInputSendMs = nowMs;
+					netSeq = (netSeq + 1) & 0xffff;
+					p2p.link.send(
+						encodeClientInput({
+							seq: netSeq,
+							moveDir: cmd.moveDir,
+							attackPressed: Boolean(cmd.attackPressed),
+							focusPreference: cmd.focusPreference ?? "auto",
+							castSlot: cmd.castSlot,
+							castDir: cmd.castDir,
+							summonerIndex: cmd.summonerIndex,
+							recall: Boolean(cmd.recall),
+							levelUpSlot: cmd.levelUpSlot,
+						}),
+					);
+				}
+				for (const fx of state.attackFx) {
+					fx.remaining -= SIM_TICK_DT;
+				}
+				state.attackFx = state.attackFx.filter((fx) => fx.remaining > 0);
+				for (const afx of state.abilityFx) {
+					afx.remaining -= SIM_TICK_DT;
+				}
+				state.abilityFx = state.abilityFx.filter((afx) => afx.remaining > 0);
 				if (p2p.getCloseReason()) {
 					state.phase = "ended";
 				}
@@ -1571,9 +1554,18 @@ function startMatch(
 			}
 			const peerDisconnected = Boolean(p2p?.getCloseReason());
 			const activeBotIds = new Set(botIds);
-			const peerInput =
+			const freshPeerInput =
 				remotePeerChampId && !peerDisconnected ? p2p?.getRemoteInput() : null;
-			if (remotePeerChampId && !peerDisconnected && peerInput) {
+			if (freshPeerInput) {
+				lastRemoteInput = freshPeerInput;
+				lastRemoteInputAt = state.time;
+			}
+			const peerControlled =
+				Boolean(remotePeerChampId) &&
+				!peerDisconnected &&
+				(state.time < 4.0 ||
+					(lastRemoteInput !== null && state.time - lastRemoteInputAt <= 3.5));
+			if (remotePeerChampId && peerControlled) {
 				activeBotIds.delete(remotePeerChampId);
 			}
 			const botCmds = computeBotCommands(
@@ -1585,8 +1577,15 @@ function startMatch(
 				activeBotIds,
 			);
 			const allCmds: PlayerCommand[] = [cmd, ...botCmds];
-			if (remotePeerChampId && peerInput) {
-				allCmds.push({ championId: remotePeerChampId, ...peerInput });
+			if (remotePeerChampId && peerControlled && lastRemoteInput) {
+				const peerCmd = freshPeerInput ?? {
+					...lastRemoteInput,
+					castSlot: undefined,
+					summonerIndex: undefined,
+					recall: false,
+					levelUpSlot: undefined,
+				};
+				allCmds.push({ championId: remotePeerChampId, ...peerCmd });
 			}
 			stepSimulation(state, allCmds, SIM_TICK_DT, navGrid);
 			if (
@@ -1666,24 +1665,26 @@ function startMatch(
 		});
 		if (p2p?.link.role === "host" && !p2p.getCloseReason()) {
 			netSendAcc += dt;
-			const sendInterval = p2p.getTransportMode?.() === "ws-relay" ? 0.1 : 0.05;
+			const sendInterval =
+				p2p.getTransportMode?.() === "ws-relay" ? 0.22 : 0.05;
 			if (netSendAcc >= sendInterval) {
 				netSendAcc = 0;
 				p2p.link.send(encodeSnapshotForTeam(state, world, vision, enemyTeam));
 			}
 		}
-		const rtt = p2p?.getRttMs() ?? 0;
-		const myPingMs = p2p && p2p.link.role === "client" ? rtt : 0;
+		const rawRtt = p2p?.getRttMs() ?? null;
+		const rttText = rawRtt !== null ? `${rawRtt} мс` : "— мс";
+		const myPingMs = p2p && p2p.link.role === "client" ? (rawRtt ?? 0) : 0;
 		const netLabel = p2p
 			? p2p.getCloseReason()
 				? "Офлайн"
 				: p2p.link.role === "host"
-					? `Хост · ${myPingMs} мс`
-					: `${myPingMs} мс`
+					? `Хост · ${rttText}`
+					: rttText
 			: "0 мс";
 		const peerPings: Record<string, number> = { [player.id]: myPingMs };
-		if (p2p && remotePeerChampId && !p2p.getCloseReason()) {
-			peerPings[remotePeerChampId] = rtt;
+		if (p2p && remotePeerChampId && !p2p.getCloseReason() && rawRtt !== null) {
+			peerPings[remotePeerChampId] = rawRtt;
 		}
 		const camPos = renderer.getCameraClientPos();
 		if (lastTickCmd.castSlot) {

@@ -345,6 +345,11 @@ export class TrysteroRoomConnector {
 						handlers.onMessage(buf);
 					}
 				},
+				onRtt: (ms) => {
+					if (peers.size === 0) {
+						handlers.onRtt?.(ms);
+					}
+				},
 				onOpenState: (ok) => {
 					if (ok && requestedRole === "client" && !autoElectHost) {
 						if (this.wsOpenTimer !== null) {

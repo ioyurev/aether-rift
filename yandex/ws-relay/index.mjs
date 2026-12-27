@@ -11,8 +11,11 @@ const DEFAULT_SEND_BASE =
 const TABLE_ROOMS = process.env.TABLE_ROOMS?.trim() || "rift_rooms";
 const TABLE_CONNS = process.env.TABLE_CONNS?.trim() || "rift_conns";
 const CONN_TTL_SEC = 3900;
+const CACHE_TTL_MS = 10_000;
 
 let tablesReady = false;
+const connCache = new Map();
+const roomCache = new Map();
 
 function jsonReply(payload) {
 	return {
@@ -132,9 +135,15 @@ async function registerConn(token, room, connId, peerId) {
 			},
 		}),
 	]);
+	connCache.set(connId, { room, peerId, ts: Date.now() });
+	roomCache.delete(room);
 }
 
 async function removeConn(token, room, connId) {
+	connCache.delete(connId);
+	if (room) {
+		roomCache.delete(room);
+	}
 	const tasks = [
 		ydbCall(token, "DeleteItem", {
 			TableName: TABLE_CONNS,
@@ -156,18 +165,31 @@ async function removeConn(token, room, connId) {
 }
 
 async function lookupConn(token, connId) {
+	const cached = connCache.get(connId);
+	if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+		return { room: cached.room, peerId: cached.peerId };
+	}
 	const res = await ydbCall(token, "GetItem", {
 		TableName: TABLE_CONNS,
 		Key: { connection_id: { S: connId } },
 	});
 	const item = res?.Item;
 	if (!item?.room?.S || !item?.peer_id?.S) {
+		connCache.delete(connId);
 		return null;
 	}
-	return { room: item.room.S, peerId: item.peer_id.S };
+	const entry = { room: item.room.S, peerId: item.peer_id.S };
+	connCache.set(connId, { ...entry, ts: Date.now() });
+	return entry;
 }
 
-async function listRoomConns(token, room) {
+async function listRoomConns(token, room, bypassCache = false) {
+	if (!bypassCache) {
+		const cached = roomCache.get(room);
+		if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+			return cached.rows;
+		}
+	}
 	const now = Math.floor(Date.now() / 1000);
 	const res = await ydbCall(token, "Query", {
 		TableName: TABLE_ROOMS,
@@ -193,6 +215,7 @@ async function listRoomConns(token, room) {
 	if (stale.length > 0) {
 		await Promise.allSettled(stale.map((id) => removeConn(token, room, id)));
 	}
+	roomCache.set(room, { rows: active, ts: Date.now() });
 	return active;
 }
 
@@ -264,7 +287,7 @@ export async function handler(event, context) {
 		const room = qs.room ? sanitizeRoom(qs.room) : "";
 		const peerId = qs.peer ? sanitizePeer(qs.peer) : "";
 		if (room && peerId) {
-			const existing = await listRoomConns(token, room);
+			const existing = await listRoomConns(token, room, true);
 			const oldOwn = existing.filter(
 				(r) => r.peerId === peerId && r.connId !== connId,
 			);
@@ -286,7 +309,7 @@ export async function handler(event, context) {
 			return emptyOk();
 		}
 		await removeConn(token, info.room, connId);
-		const remaining = await listRoomConns(token, info.room);
+		const remaining = await listRoomConns(token, info.room, true);
 		const stillPresent = remaining.some((r) => r.peerId === info.peerId);
 		if (!stillPresent) {
 			await broadcastJson(token, info.room, remaining, connId, info.peerId, {
@@ -334,7 +357,7 @@ export async function handler(event, context) {
 			if (!room || !peerId) {
 				return emptyOk();
 			}
-			const existing = await listRoomConns(token, room);
+			const existing = await listRoomConns(token, room, true);
 			const alreadyRegistered = existing.some(
 				(r) => r.connId === connId && r.peerId === peerId,
 			);

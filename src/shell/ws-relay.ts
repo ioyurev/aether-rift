@@ -6,12 +6,14 @@ interface WsRelayHandlers {
 	readonly onRoomMessage: (fromPeer: string, json: string) => void;
 	readonly onBinary: (buf: ArrayBuffer) => void;
 	readonly onOpenState: (connected: boolean) => void;
+	readonly onRtt?: (ms: number) => void;
 	readonly onError?: (reason: string) => void;
 }
 
 export class WsRoomRelay {
 	private ws: WebSocket | null = null;
 	private pingTimer: number | null = null;
+	private lastPingAt = 0;
 	private closedManually = false;
 	private connected = false;
 	private readonly peers = new Set<string>();
@@ -34,6 +36,14 @@ export class WsRoomRelay {
 		try {
 			const msg = JSON.parse(raw) as Record<string, unknown>;
 			if (msg.kind === "sys_pong") {
+				if (this.lastPingAt > 0) {
+					const rtt = Math.max(
+						1,
+						Math.round(performance.now() - this.lastPingAt),
+					);
+					this.lastPingAt = 0;
+					handlers.onRtt?.(rtt);
+				}
 				return;
 			}
 			if (msg.kind === "sys_welcome" && Array.isArray(msg.peers)) {
@@ -101,11 +111,14 @@ export class WsRoomRelay {
 				}),
 			);
 			this.stopPing();
-			this.pingTimer = window.setInterval(() => {
+			const sendPing = (): void => {
 				if (this.isConnected() && this.ws === sock) {
+					this.lastPingAt = performance.now();
 					sock.send(JSON.stringify({ kind: "sys_ping" }));
 				}
-			}, 180_000);
+			};
+			window.setTimeout(sendPing, 600);
+			this.pingTimer = window.setInterval(sendPing, 15_000);
 			handlers.onOpenState(true);
 		});
 

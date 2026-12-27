@@ -1402,29 +1402,61 @@ body {
 		font-size: 10px;
 	}
 
+	.roster-strip {
+		top: 6px;
+		left: 104px;
+		padding: 2px 4px;
+		gap: 2px;
+	}
+
+	.roster-portrait {
+		width: 22px;
+		height: 22px;
+	}
+
 	.mob-comm-left {
-		top: 108px;
-		left: 6px;
+		top: 44px;
+		right: 6px;
+		left: auto;
 	}
 
 	.shop-bar {
-		top: 146px;
-		bottom: auto;
-		left: 6px;
-		max-width: 155px;
+		top: auto;
+		bottom: 58px;
+		left: 44%;
+		transform: translateX(-50%);
+		max-width: none;
+		flex-wrap: nowrap;
 		gap: 4px;
 	}
 
+	.mob-buffs-strip {
+		bottom: 94px;
+		left: 44%;
+	}
+
 	.chat-feed {
-		top: 234px;
-		left: 6px;
-		max-width: 185px;
+		top: 40px;
+		left: 50%;
+		transform: translateX(-50%);
+		max-width: min(260px, 46vw);
+		align-items: center;
 		gap: 2px;
+		pointer-events: none;
 	}
 
 	.chat-line {
 		font-size: 10px;
 		padding: 2px 6px;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.joy-zone {
+		top: 106px;
+		width: 40vw;
 	}
 
 	.hud-bottom {

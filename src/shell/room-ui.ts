@@ -1,5 +1,5 @@
 import { getChampionSpec } from "../core/champions";
-import type { RoomState } from "../core/room-protocol";
+import { allPlayersReady, type RoomState } from "../core/room-protocol";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { drawLobbyMinimap } from "./lobby-minimap";
@@ -275,14 +275,17 @@ export class RoomWaitingPanel {
 			this.versionWarnEl.replaceChildren(txt, reloadBtn);
 		}
 
+		const everyoneReady = allPlayersReady(room);
 		this.statusEl.textContent =
-			room.countdownSec !== null
-				? `Все готовы! Старт через ${Math.ceil(room.countdownSec)} с...`
-				: room.hostPeerId === "pending"
-					? `Подключено к релею, ожидание ответа от хоста комнаты ${room.code}... Проверьте код комнаты и обновите страницу у хоста.`
+			room.hostPeerId === "pending"
+				? `Подключено к релею, ожидание ответа от хоста комнаты ${room.code}... Проверьте код комнаты и обновите страницу у хоста.`
+				: everyoneReady
+					? isHost
+						? "Все игроки готовы! Нажмите «Старт», чтобы начать матч."
+						: "Все игроки готовы! Ожидание запуска от хоста..."
 					: isHost
-						? "Вы хост. Распределитесь по командам и нажмите «Готов»."
-						: "Ожидание готовности всех участников...";
+						? "Вы хост. Распределитесь по командам, затем нажмите «Старт»."
+						: "Нажмите «Готов» и ожидайте запуска матча от хоста...";
 
 		const buildCol = (
 			team: "blue" | "red",
