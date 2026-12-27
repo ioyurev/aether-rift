@@ -5,7 +5,12 @@ import {
 	type KeystoneId,
 } from "../core/runes";
 import type { ChampionSpec, SummonerSpellId } from "../core/types";
-import { CHAMPION_LORE, RUNE_LORE } from "../i18n/lore";
+import {
+	ABILITY_DESCRIPTIONS,
+	CHAMPION_LORE,
+	PASSIVE_DESCRIPTIONS,
+	RUNE_LORE,
+} from "../i18n/lore";
 import { createAbilityIcon } from "./ability-icons";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -235,31 +240,17 @@ export class ChampionOverlay {
 		abList.className = "ab-list";
 		const pLine = document.createElement("div");
 		pLine.className = "ab-item";
-		pLine.textContent = `P · ${active.passiveName}`;
+		pLine.textContent = `P · ${active.passiveName}: ${PASSIVE_DESCRIPTIONS[active.id] ?? ""}`;
 		abList.append(pLine);
 		for (const slot of ["q", "w", "e", "r"] as const) {
 			const ab = active.abilities[slot];
 			const row = document.createElement("div");
-			row.className = "ab-item";
-			const extras: string[] = [];
-			if (ab.shield) {
-				extras.push("щит");
-			}
-			if (ab.heal) {
-				extras.push("лечение");
-			}
-			if (ab.ccType) {
-				extras.push(`контроль (${ab.ccType})`);
-			}
-			if (ab.baseDamage > 0) {
-				extras.push(`урон ${ab.baseDamage}`);
-			}
-			const tail = extras.length > 0 ? ` — ${extras.join(", ")}` : "";
 			row.className = "ab-item item-head-row";
+			const desc = ABILITY_DESCRIPTIONS[ab.id] ?? "";
 			row.replaceChildren(
-				createAbilityIcon(active.id, slot, 22),
+				createAbilityIcon(active.id, slot, 24),
 				document.createTextNode(
-					`${slot.toUpperCase()} · ${ab.name} (КД ${ab.cooldown} с, мана ${ab.manaCost})${tail}`,
+					`${slot.toUpperCase()} · ${ab.name} (КД ${ab.cooldown} с, мана ${ab.manaCost}) — ${desc}`,
 				),
 			);
 			abList.append(row);

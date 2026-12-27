@@ -2,7 +2,12 @@ import { getChampionSpec, SUMMONER_SPELLS } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
 import type { AbilitySlot, ChampionState } from "../core/types";
-import { CHAMPION_LORE, ITEM_LORE } from "../i18n/lore";
+import {
+	ABILITY_DESCRIPTIONS,
+	CHAMPION_LORE,
+	ITEM_LORE,
+	PASSIVE_DESCRIPTIONS,
+} from "../i18n/lore";
 import { createAbilityIcon } from "./ability-icons";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
@@ -234,7 +239,7 @@ export class DesktopHudDock {
 			this.portraitEl,
 			heroLore ? `${heroSpec.name} — ${heroLore.epithet}` : heroSpec.name,
 			`HP ${Math.round(player.maxHp)} · Мана ${Math.round(player.maxMana)} · AD ${Math.round(player.ad)} · AP ${Math.round(player.ap)} · Броня ${Math.round(player.armor)} · МР ${Math.round(player.mr)} · Скор. ${Math.round(player.moveSpeed)} · Дальн. ${player.attackRange}`,
-			`Пассивка: ${heroSpec.passiveName}`,
+			`Пассивка «${heroSpec.passiveName}»: ${PASSIVE_DESCRIPTIONS[player.specId] ?? ""}`,
 		);
 		this.statsEl.textContent = `Ур. ${player.level}\nAD ${Math.round(player.ad)}\nAP ${Math.round(player.ap)}\nБр ${Math.round(player.armor)}`;
 
@@ -270,7 +275,9 @@ export class DesktopHudDock {
 				if (spec.ccType) {
 					effects.push(`контроль (${spec.ccType})`);
 				}
-				const tipBody = `${effects.length > 0 ? `${effects.join(", ")}. ` : ""}Удерживайте ${slot.toUpperCase()} для прицела, ПКМ — отмена. Ctrl+${slot.toUpperCase()} — прокачка.`;
+				const desc = ABILITY_DESCRIPTIONS[spec.id] ?? "";
+				const statsNote = effects.length > 0 ? ` (${effects.join(", ")})` : "";
+				const tipBody = `${desc}${statsNote}. Удерживайте ${slot.toUpperCase()} для прицела, ПКМ — отмена. Ctrl+${slot.toUpperCase()} — прокачка.`;
 				setTooltip(
 					btn,
 					`${spec.name} (${slot.toUpperCase()})`,

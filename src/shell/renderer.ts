@@ -1036,6 +1036,31 @@ export class ArenaRenderer {
 			ctx.arc(x0 + p.x * k, y0 + p.y * k, 5, 0, Math.PI * 2);
 			ctx.stroke();
 		}
+		if (player.path.length > 0 && player.deadTimer <= 0) {
+			const startP = toClientCoords(
+				this.smoothPos.get(player.id) ?? player.pos,
+				viewerTeam,
+			);
+			ctx.save();
+			ctx.strokeStyle = "rgba(92, 232, 166, 0.9)";
+			ctx.lineWidth = 1.6;
+			ctx.setLineDash([3, 3]);
+			ctx.beginPath();
+			ctx.moveTo(x0 + startP.x * k, y0 + startP.y * k);
+			let endP = startP;
+			for (const wp of player.path) {
+				const cp = toClientCoords(wp, viewerTeam);
+				ctx.lineTo(x0 + cp.x * k, y0 + cp.y * k);
+				endP = cp;
+			}
+			ctx.stroke();
+			ctx.setLineDash([]);
+			ctx.fillStyle = "#5ce8a6";
+			ctx.beginPath();
+			ctx.arc(x0 + endP.x * k, y0 + endP.y * k, 2.8, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.restore();
+		}
 		for (const c of state.champions) {
 			if (c.deadTimer > 0 || !visibleChampIds.has(c.id)) {
 				continue;
