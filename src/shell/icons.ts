@@ -35,6 +35,13 @@ const ICON_PATHS: Readonly<Record<string, string>> = {
 	ward: "M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
 	sweeper:
 		"M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 12l6-4M12 7a5 5 0 0 1 5 5",
+	lane_top: "M4 18V4h14M10 10l8 8",
+	lane_jungle:
+		"M12 3c-3 4-4 7-4 11a4 4 0 0 0 8 0c0-4-1-7-4-11zM6 19c1.5-2 3-3 6-3s4.5 1 6 3",
+	lane_mid: "M5 19L19 5M9 9h6v6H9z",
+	lane_bot: "M20 6v14H6M6 6l8 8",
+	lane_support:
+		"M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3zm0 5v6M9 11h6",
 };
 
 export function createIcon(name: string, size = 22): SVGSVGElement {

@@ -701,8 +701,12 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		{ role: "bot", label: "Стрелок" },
 		{ role: "support", label: "Поддержка" },
 	] as const) {
-		const lb = createElement("button", "btn btn-sm", opt.label);
+		const lb = createElement("button", "btn btn-sm item-head-row");
 		lb.type = "button";
+		lb.append(
+			createIcon(`lane_${opt.role}`, 15),
+			document.createTextNode(opt.label),
+		);
 		lb.addEventListener("click", () => {
 			selectedRole = opt.role;
 			saveLastRole(opt.role);
@@ -1105,8 +1109,12 @@ function startMatch(
 				startRecallAutoBuy(item);
 			}
 		},
-		onPlaceWard: () => {
-			if (placeWard(vision, player, player.pos)) {
+		onPlaceWardAt: (offsetWorld) => {
+			const target = {
+				x: player.pos.x + offsetWorld.x,
+				y: player.pos.y + offsetWorld.y,
+			};
+			if (placeWard(vision, player, target)) {
 				hud.showBanner("Вард установлен (90 с)");
 			}
 		},
@@ -1288,17 +1296,6 @@ function startMatch(
 		}
 		if (e.code === "KeyC" && !radial.isOpen()) {
 			radial.open();
-		} else if (e.code === "Digit4") {
-			if (placeWard(vision, player, player.pos)) {
-				hud.showBanner("Вард установлен (90 с)");
-			}
-		} else if (e.code === "Digit5") {
-			const cleared = useSweeper(vision, player);
-			hud.showBanner(
-				cleared > 0
-					? `Антивард уничтожил вардов: ${cleared} (+${cleared * 30}g)`
-					: "Сканирование области...",
-			);
 		}
 	};
 	const onRadialKeyUp = (e: KeyboardEvent): void => {
@@ -1374,15 +1371,32 @@ function startMatch(
 
 		mobileInput.sync(player);
 		const mobAim = mobileInput.peekAim();
+		const wardAim = hud.peekWardAim();
 		const pcAim = desktopInput.peekAim(player);
-		let latestAim = mobAim.active ? mobAim : pcAim;
+		let latestAim = wardAim.active ? wardAim : mobAim.active ? mobAim : pcAim;
 
 		while (acc >= SIM_TICK_DT) {
 			const m = mobileInput.consume(player);
 			const d = desktopInput.consume(player);
-			latestAim = m.aimPreview.active ? m.aimPreview : d.aimPreview;
+			const wAimTick = hud.peekWardAim();
+			latestAim = wAimTick.active
+				? wAimTick
+				: m.aimPreview.active
+					? m.aimPreview
+					: d.aimPreview;
 			if (d.stopNow) {
 				player.path = [];
+			}
+			if (d.wardPos && placeWard(vision, player, d.wardPos)) {
+				hud.showBanner("Вард установлен (90 с)");
+			}
+			if (d.useSweeper) {
+				const cleared = useSweeper(vision, player);
+				hud.showBanner(
+					cleared > 0
+						? `Антивард уничтожил вардов: ${cleared} (+${cleared * 30}g)`
+						: "Сканирование области...",
+				);
 			}
 			if (d.summonRam && summonVoidRam(world, player, "mid")) {
 				hud.showBanner("Таран Бездны призван на центр!");

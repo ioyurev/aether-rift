@@ -2,9 +2,10 @@ import { getChampionSpec, SUMMONER_SPELLS } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
 import { canBuyItem, type ItemSpec } from "../core/items";
 import type { WorldState } from "../core/jungle";
+import { toWorldDir } from "../core/map";
 import { canSurrender, computeMvp } from "../core/match-meta";
 import { QUICK_PHRASES, type SignalKind, type TeamSignal } from "../core/pings";
-import type { ChampionState, GameState } from "../core/types";
+import type { ChampionState, GameState, Vec2 } from "../core/types";
 import type { VisionState } from "../core/vision";
 import {
 	ABILITY_DESCRIPTIONS,
@@ -16,6 +17,7 @@ import { renderBuffsStrip } from "./buffs-ui";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
+import type { AimPreview } from "./renderer";
 import { setTooltip } from "./tooltip";
 
 interface HudCallbacks {
@@ -26,7 +28,7 @@ interface HudCallbacks {
 	readonly onRestart: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
-	readonly onPlaceWard: () => void;
+	readonly onPlaceWardAt: (offsetWorld: Vec2) => void;
 	readonly onUseSweeper: () => void;
 	readonly onSummonRam: () => void;
 	readonly onSpectateStep: (delta: number) => void;
@@ -47,6 +49,14 @@ export class MatchHud {
 	private bannerUntilMs = 0;
 	private readonly wardBtn: HTMLButtonElement;
 	private readonly sweepBtn: HTMLButtonElement;
+	private wardDrag: {
+		pointerId: number;
+		origin: Vec2;
+		dirClient: Vec2;
+		distFactor: number;
+		cancelled: boolean;
+	} | null = null;
+	private lastTeam: ChampionState["team"] = "blue";
 	private readonly ramBtn: HTMLButtonElement;
 	private readonly quickBuyBtn: HTMLButtonElement;
 	private readonly invRow: HTMLDivElement;
@@ -247,6 +257,7 @@ export class MatchHud {
 		this.wardBtn = document.createElement("button");
 		this.wardBtn.type = "button";
 		this.wardBtn.className = "hud-chip-btn";
+		this.wardBtn.style.touchAction = "none";
 		this.wardBtn.append(
 			createIcon("ward", 14),
 			document.createTextNode(" Вард (2)"),
@@ -254,9 +265,51 @@ export class MatchHud {
 		setTooltip(
 			this.wardBtn,
 			"Вард (4)",
-			"Тотем обзора на 90 с (раскрывает кусты).",
+			"Удерживайте и оттяните, чтобы выбрать место установки (до 420 ед.); отпустите — поставить.",
 		);
-		this.wardBtn.addEventListener("click", () => callbacks.onPlaceWard());
+		this.wardBtn.addEventListener("pointerdown", (e) => {
+			if (this.wardBtn.disabled) {
+				return;
+			}
+			e.stopPropagation();
+			this.wardBtn.setPointerCapture(e.pointerId);
+			this.wardDrag = {
+				pointerId: e.pointerId,
+				origin: { x: e.clientX, y: e.clientY },
+				dirClient: { x: 0, y: 0 },
+				distFactor: 0,
+				cancelled: false,
+			};
+		});
+		this.wardBtn.addEventListener("pointermove", (e) => {
+			if (!this.wardDrag || this.wardDrag.pointerId !== e.pointerId) {
+				return;
+			}
+			const dx = e.clientX - this.wardDrag.origin.x;
+			const dy = e.clientY - this.wardDrag.origin.y;
+			const d = Math.hypot(dx, dy);
+			if (d > 8) {
+				this.wardDrag.dirClient = { x: dx / d, y: dy / d };
+				this.wardDrag.distFactor = Math.min(1, d / 75);
+			} else {
+				this.wardDrag.distFactor = 0;
+			}
+			this.wardDrag.cancelled = d > 170;
+		});
+		const endWardDrag = (e: PointerEvent): void => {
+			if (!this.wardDrag || this.wardDrag.pointerId !== e.pointerId) {
+				return;
+			}
+			const drag = this.wardDrag;
+			this.wardDrag = null;
+			if (!drag.cancelled) {
+				const wDir = toWorldDir(drag.dirClient, this.lastTeam);
+				const dist = 420 * drag.distFactor;
+				callbacks.onPlaceWardAt({ x: wDir.x * dist, y: wDir.y * dist });
+			}
+		};
+		this.wardBtn.addEventListener("pointerup", endWardDrag);
+		this.wardBtn.addEventListener("pointercancel", endWardDrag);
 
 		this.sweepBtn = document.createElement("button");
 		this.sweepBtn.type = "button";
@@ -284,6 +337,11 @@ export class MatchHud {
 		this.skillsModal = document.createElement("section");
 		this.skillsModal.className = "hub-modal";
 		this.skillsModal.hidden = true;
+		this.skillsModal.addEventListener("click", (e) => {
+			if (e.target === this.skillsModal) {
+				this.skillsModal.hidden = true;
+			}
+		});
 		const skCard = document.createElement("div");
 		skCard.className = "hub-modal-card";
 		const skHead = document.createElement("div");
@@ -390,6 +448,28 @@ export class MatchHud {
 		this.scoreboard.hidden = !this.scoreboard.hidden;
 	}
 
+	peekWardAim(): AimPreview {
+		if (!this.wardDrag) {
+			return {
+				active: false,
+				dir: { x: 0, y: 0 },
+				range: 0,
+				radius: 0,
+				cancelled: false,
+			};
+		}
+		return {
+			active: true,
+			dir: this.wardDrag.dirClient,
+			range: 420,
+			radius: 560,
+			cancelled: this.wardDrag.cancelled,
+			shape: "circle",
+			distFactor: this.wardDrag.distFactor,
+			isWard: true,
+		};
+	}
+
 	update(
 		state: GameState,
 		player: ChampionState,
@@ -407,6 +487,7 @@ export class MatchHud {
 		visibleChampIds: ReadonlySet<string> = new Set(),
 		vision?: VisionState,
 	): void {
+		this.lastTeam = player.team;
 		if (vision) {
 			const wc = vision.wardCharges[player.id] ?? { charges: 2, recharge: 0 };
 			const scd = vision.sweeperCd[player.id] ?? 0;
@@ -735,7 +816,11 @@ export class MatchHud {
 						tr.className = "sb-me";
 					}
 					const heroTd = document.createElement("td");
-					heroTd.textContent = getChampionSpec(c.specId).name;
+					heroTd.className = "item-head-row";
+					heroTd.append(
+						createIcon(`lane_${c.role}`, 14),
+						document.createTextNode(getChampionSpec(c.specId).name),
+					);
 					const lvlTd = document.createElement("td");
 					lvlTd.className = "num";
 					lvlTd.textContent = String(c.level);

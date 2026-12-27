@@ -14,6 +14,8 @@ export interface DesktopInputResult {
 	readonly summonerIndex?: 0 | 1;
 	readonly recall: boolean;
 	readonly summonRam: boolean;
+	readonly wardPos?: Vec2;
+	readonly useSweeper: boolean;
 	readonly levelUpSlot?: AbilitySlot;
 	readonly aimPreview: AimPreview;
 }
@@ -27,11 +29,15 @@ export class DesktopInputController {
 	private pendingStop = false;
 	private heldCastSlot: AbilitySlot | null = null;
 	private heldFlash = false;
+	private heldWard = false;
+	private heldSweeper = false;
 	private pendingCast: AbilitySlot | null = null;
 	private pendingLevelUp: AbilitySlot | null = null;
 	private pendingSummoner: 0 | 1 | null = null;
 	private pendingRecall = false;
 	private pendingSummonRam = false;
+	private pendingWard = false;
+	private pendingSweeper = false;
 	private cursorScreen: Vec2 = { x: 640, y: 360 };
 	private minimapDragging = false;
 	private lastHeldEmit = 0;
@@ -77,9 +83,16 @@ export class DesktopInputController {
 				return;
 			}
 			if (e.button === 2) {
-				if (this.heldCastSlot || this.heldFlash) {
+				if (
+					this.heldCastSlot ||
+					this.heldFlash ||
+					this.heldWard ||
+					this.heldSweeper
+				) {
 					this.heldCastSlot = null;
 					this.heldFlash = false;
+					this.heldWard = false;
+					this.heldSweeper = false;
 					return;
 				}
 				if (this.lastDead) {
@@ -119,6 +132,16 @@ export class DesktopInputController {
 			if (this.heldFlash && e.code === "KeyD") {
 				this.pendingSummoner = 0;
 				this.heldFlash = false;
+				return;
+			}
+			if (this.heldWard && e.code === "Digit4") {
+				this.pendingWard = true;
+				this.heldWard = false;
+				return;
+			}
+			if (this.heldSweeper && e.code === "Digit5") {
+				this.pendingSweeper = true;
+				this.heldSweeper = false;
 				return;
 			}
 			const slot = codeToSlot(e.code);
@@ -170,6 +193,10 @@ export class DesktopInputController {
 				this.heldFlash = true;
 			} else if (code === "KeyF") {
 				this.pendingSummoner = 1;
+			} else if (code === "Digit4") {
+				this.heldWard = true;
+			} else if (code === "Digit5") {
+				this.heldSweeper = true;
 			} else if (code === "KeyG") {
 				this.pendingSummonRam = true;
 			} else if (code === "KeyB") {
@@ -199,6 +226,32 @@ export class DesktopInputController {
 			x: cursorWorld.x - player.pos.x,
 			y: cursorWorld.y - player.pos.y,
 		});
+		if (this.heldWard) {
+			const dx = cursorWorld.x - player.pos.x;
+			const dy = cursorWorld.y - player.pos.y;
+			const distRatio = Math.min(1, Math.hypot(dx, dy) / 420);
+			return {
+				active: true,
+				dir: toWorldDir(rawDir, player.team),
+				range: 420,
+				radius: 560,
+				cancelled: false,
+				shape: "circle",
+				distFactor: distRatio,
+				isWard: true,
+			};
+		}
+		if (this.heldSweeper) {
+			return {
+				active: true,
+				dir: { x: 0, y: 0 },
+				range: 480,
+				radius: 480,
+				cancelled: false,
+				shape: "circle",
+				distFactor: 0,
+			};
+		}
 		if (this.heldFlash && player.summonerCooldowns[0] <= 0.05) {
 			return {
 				active: true,
@@ -297,6 +350,21 @@ export class DesktopInputController {
 		const summonerIndex = this.pendingSummoner ?? undefined;
 		const recall = this.pendingRecall;
 		const summonRam = this.pendingSummonRam;
+		let wardPos: Vec2 | undefined;
+		if (this.pendingWard && player.deadTimer <= 0) {
+			const dx = cursorWorld.x - player.pos.x;
+			const dy = cursorWorld.y - player.pos.y;
+			const d = Math.hypot(dx, dy);
+			const clamped = Math.min(420, d);
+			wardPos =
+				d > 1
+					? {
+							x: player.pos.x + (dx / d) * clamped,
+							y: player.pos.y + (dy / d) * clamped,
+						}
+					: { x: player.pos.x, y: player.pos.y };
+		}
+		const useSweeper = this.pendingSweeper && player.deadTimer <= 0;
 		const levelUpSlot = this.pendingLevelUp ?? undefined;
 
 		this.pendingStop = false;
@@ -305,6 +373,8 @@ export class DesktopInputController {
 		this.pendingSummoner = null;
 		this.pendingRecall = false;
 		this.pendingSummonRam = false;
+		this.pendingWard = false;
+		this.pendingSweeper = false;
 		this.pendingLevelUp = null;
 
 		const aimPreview = this.peekAim(player);
@@ -320,6 +390,8 @@ export class DesktopInputController {
 			summonerIndex,
 			recall,
 			summonRam,
+			wardPos,
+			useSweeper,
 			levelUpSlot,
 			aimPreview,
 		};

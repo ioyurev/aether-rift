@@ -34,6 +34,8 @@ export interface AimPreview {
 	readonly radius: number;
 	readonly cancelled: boolean;
 	readonly shape?: "line" | "circle" | "cone";
+	readonly distFactor?: number;
+	readonly isWard?: boolean;
 }
 
 interface FloatingText {
@@ -775,12 +777,24 @@ export class ArenaRenderer {
 			ctx.arc(pc.x, pc.y, effRange, 0, Math.PI * 2);
 			ctx.stroke();
 			if (aim.shape === "circle") {
-				const cx = pc.x + aim.dir.x * Math.min(effRange, effRange * 0.65);
-				const cy = pc.y + aim.dir.y * Math.min(effRange, effRange * 0.65);
+				const factor = aim.distFactor ?? 0.65;
+				const cx =
+					pc.x + aim.dir.x * (effRange * Math.max(0, Math.min(1, factor)));
+				const cy =
+					pc.y + aim.dir.y * (effRange * Math.max(0, Math.min(1, factor)));
 				ctx.beginPath();
 				ctx.arc(cx, cy, Math.max(55, aim.radius), 0, Math.PI * 2);
 				ctx.fill();
 				ctx.stroke();
+				if (aim.isWard) {
+					ctx.fillStyle = aim.cancelled ? "#ff6b74" : "#52d1dc";
+					ctx.beginPath();
+					ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+					ctx.fill();
+					ctx.strokeStyle = "#ffffff";
+					ctx.lineWidth = 2;
+					ctx.stroke();
+				}
 			} else if (aim.shape === "cone") {
 				const angle = Math.atan2(aim.dir.y, aim.dir.x);
 				ctx.beginPath();

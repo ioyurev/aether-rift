@@ -1544,6 +1544,7 @@ body {
 	align-items: center;
 	justify-content: center;
 	padding: 14px;
+	pointer-events: auto;
 	touch-action: pan-y;
 }
 
@@ -1556,6 +1557,7 @@ body {
 	max-width: 680px;
 	max-height: 92dvh;
 	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
 	background: #141c27;
 	border: 1px solid #3c506b;
 	border-radius: 12px;
@@ -1563,6 +1565,7 @@ body {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
+	pointer-events: auto;
 	touch-action: pan-y;
 }
 

@@ -1,6 +1,7 @@
 import { getChampionSpec } from "../core/champions";
 import type { RoomState } from "../core/room-protocol";
 import { createChampionEmblem } from "./champion-ui";
+import { createIcon } from "./icons";
 
 interface RoomViewCallbacks {
 	readonly onPickSlot: (slotId: string) => void;
@@ -198,8 +199,12 @@ export class RoomWaitingPanel {
 				const pingText = isHuman ? `${slot.pingMs} мс` : "Бот";
 				const readyTag = isHuman ? (slot.ready ? " · Готов" : " · Ждёт") : "";
 				const laneTag = ROLE_LABELS[slot.role] ?? slot.role;
-				label.textContent = `[${laneTag}] ${slot.nickname} · ${spec.name} · ${pingText}${readyTag}`;
-				btn.append(createChampionEmblem(spec, 22), label);
+				label.textContent = `${laneTag} · ${slot.nickname} · ${spec.name} · ${pingText}${readyTag}`;
+				btn.append(
+					createIcon(`lane_${slot.role}`, 16),
+					createChampionEmblem(spec, 22),
+					label,
+				);
 				btn.disabled = slot.peerId !== null && slot.peerId !== myPeerId;
 				if (!slot.peerId) {
 					btn.addEventListener("click", () =>
