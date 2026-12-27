@@ -149,6 +149,9 @@ export class DesktopInputController {
 					player.team,
 				)
 			: undefined;
+		if (moveTarget) {
+			this.renderer.spawnClickMarker(moveTarget);
+		}
 		const cursorWorld = this.renderer.screenToWorld(
 			this.cursorScreen.x,
 			this.cursorScreen.y,

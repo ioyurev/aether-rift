@@ -111,6 +111,9 @@ body {
 	cursor: pointer;
 	background-color: var(--bg-elevated);
 	color: var(--text-primary);
+	transition:
+		transform 0.08s ease,
+		box-shadow 0.12s ease;
 }
 
 .btn-primary {
@@ -398,6 +401,9 @@ body {
 	pointer-events: auto;
 	touch-action: none;
 	cursor: pointer;
+	transition:
+		transform 0.08s ease,
+		box-shadow 0.12s ease;
 }
 
 .arc-btn.is-locked {
@@ -702,6 +708,9 @@ body {
 	align-items: center;
 	gap: 4px;
 	cursor: pointer;
+	transition:
+		transform 0.08s ease,
+		box-shadow 0.12s ease;
 }
 
 .hud-chip-btn:disabled {
@@ -1473,6 +1482,9 @@ body {
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
+	transition:
+		transform 0.08s ease,
+		box-shadow 0.12s ease;
 }
 
 .pc-key-sm {
@@ -1638,6 +1650,13 @@ body {
 	touch-action: pan-y;
 	user-select: text;
 	-webkit-user-select: text;
+}
+
+.btn:active:not(:disabled),
+.arc-btn:active:not(:disabled),
+.pc-key:active:not(:disabled),
+.hud-chip-btn:active:not(:disabled) {
+	transform: scale(0.93);
 }
 
 @media (max-height: 540px) {

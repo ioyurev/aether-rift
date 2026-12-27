@@ -16,6 +16,12 @@ import {
 	isChampionVisibleToTeam,
 	type VisionState,
 } from "../core/vision";
+import {
+	drawChampionUnit,
+	drawJungleUnit,
+	drawMinionUnit,
+	drawTowerStructure,
+} from "./draw-units";
 import type { GameplaySettings } from "./settings-ui";
 
 export interface AimPreview {
@@ -35,6 +41,21 @@ interface FloatingText {
 	maxLife: number;
 }
 
+interface ClickMarker {
+	worldPos: Vec2;
+	life: number;
+	maxLife: number;
+}
+
+interface Particle {
+	worldPos: Vec2;
+	vx: number;
+	vy: number;
+	color: string;
+	life: number;
+	maxLife: number;
+}
+
 export class ArenaRenderer {
 	readonly canvas: HTMLCanvasElement;
 	private readonly ctx: CanvasRenderingContext2D;
@@ -47,9 +68,13 @@ export class ArenaRenderer {
 	private minimapPeek: Vec2 | null = null;
 	private lastHp = new Map<string, number>();
 	private lastGold = new Map<string, number>();
+	private hitFlash = new Map<string, number>();
 	private smoothPos = new Map<string, Vec2>();
 	private animTime = 0;
+	private shakeAmt = 0;
 	private floats: FloatingText[] = [];
+	private clickMarkers: ClickMarker[] = [];
+	private particles: Particle[] = [];
 	private width = 1280;
 	private height = 720;
 
@@ -122,6 +147,14 @@ export class ArenaRenderer {
 
 	clearMinimapPeek(): void {
 		this.minimapPeek = null;
+	}
+
+	spawnClickMarker(worldPos: Vec2): void {
+		this.clickMarkers.push({
+			worldPos: { x: worldPos.x, y: worldPos.y },
+			life: 0.45,
+			maxLife: 0.45,
+		});
 	}
 
 	private bakeStaticMap(): void {
@@ -219,16 +252,33 @@ export class ArenaRenderer {
 			);
 			const prevHp = this.lastHp.get(c.id);
 			if (visible && prevHp !== undefined && prevHp - c.hp >= 12) {
+				const dmg = prevHp - c.hp;
+				this.hitFlash.set(c.id, 0.14);
+				if (dmg >= 140) {
+					this.shakeAmt = Math.min(7, this.shakeAmt + 3.5);
+				}
 				this.floats.push({
 					worldPos: {
 						x: c.pos.x + (Math.random() - 0.5) * 18,
 						y: c.pos.y - 36,
 					},
-					text: `-${Math.round(prevHp - c.hp)}`,
-					color: "#ff8c7a",
-					life: 0.7,
-					maxLife: 0.7,
+					text: `-${Math.round(dmg)}`,
+					color: dmg >= 140 ? "#ffe082" : "#ff8c7a",
+					life: 0.75,
+					maxLife: 0.75,
 				});
+				for (let i = 0; i < 4; i += 1) {
+					const a = Math.random() * Math.PI * 2;
+					const sp = 55 + Math.random() * 85;
+					this.particles.push({
+						worldPos: { x: c.pos.x, y: c.pos.y },
+						vx: Math.cos(a) * sp,
+						vy: Math.sin(a) * sp,
+						color: dmg >= 140 ? "#ffe082" : "#ff9aa2",
+						life: 0.32,
+						maxLife: 0.32,
+					});
+				}
 			}
 			this.lastHp.set(c.id, c.hp);
 
@@ -369,13 +419,41 @@ export class ArenaRenderer {
 			y: this.camClient.y + (targetCam.y - this.camClient.y) * smooth,
 		};
 
+		for (const [id, rem] of this.hitFlash) {
+			if (rem - dt <= 0) {
+				this.hitFlash.delete(id);
+			} else {
+				this.hitFlash.set(id, rem - dt);
+			}
+		}
+		for (const cm of this.clickMarkers) {
+			cm.life -= dt;
+		}
+		this.clickMarkers = this.clickMarkers.filter((cm) => cm.life > 0);
+		for (const pt of this.particles) {
+			pt.life -= dt;
+			pt.worldPos = {
+				x: pt.worldPos.x + pt.vx * dt,
+				y: pt.worldPos.y + pt.vy * dt,
+			};
+		}
+		this.particles = this.particles.filter((pt) => pt.life > 0);
+		this.shakeAmt = Math.max(0, this.shakeAmt - dt * 16);
+
 		const ctx = this.ctx;
 		const zoom = this.getZoom();
 		ctx.fillStyle = "#0b1018";
 		ctx.fillRect(0, 0, this.width, this.height);
 
+		const sx = settings.simpleEffects
+			? 0
+			: (Math.random() - 0.5) * this.shakeAmt;
+		const sy = settings.simpleEffects
+			? 0
+			: (Math.random() - 0.5) * this.shakeAmt;
+
 		ctx.save();
-		ctx.translate(this.width * 0.5, this.height * 0.5);
+		ctx.translate(this.width * 0.5 + sx, this.height * 0.5 + sy);
 		ctx.scale(zoom, zoom);
 		ctx.translate(-this.camClient.x, -this.camClient.y);
 
@@ -415,6 +493,35 @@ export class ArenaRenderer {
 			ctx.lineTo(3580, 3580);
 			ctx.stroke();
 			ctx.setLineDash([]);
+		}
+
+		// Subtle planned route line and click-ripple markers
+		if (player.path.length > 0 && player.deadTimer <= 0) {
+			const pc = toClientCoords(playerSmoothWorld, viewerTeam);
+			ctx.save();
+			ctx.strokeStyle = "rgba(92, 232, 166, 0.42)";
+			ctx.lineWidth = 2.5;
+			ctx.setLineDash([8, 8]);
+			ctx.beginPath();
+			ctx.moveTo(pc.x, pc.y);
+			for (const wp of player.path) {
+				const cp = toClientCoords(wp, viewerTeam);
+				ctx.lineTo(cp.x, cp.y);
+			}
+			ctx.stroke();
+			ctx.restore();
+		}
+		for (const cm of this.clickMarkers) {
+			const pr = 1 - cm.life / cm.maxLife;
+			const cp = toClientCoords(cm.worldPos, viewerTeam);
+			ctx.save();
+			ctx.globalAlpha = Math.max(0, 1 - pr);
+			ctx.strokeStyle = "#5ce8a6";
+			ctx.lineWidth = 3;
+			ctx.beginPath();
+			ctx.arc(cp.x, cp.y, 10 + pr * 28, 0, Math.PI * 2);
+			ctx.stroke();
+			ctx.restore();
 		}
 
 		// Player attack range cue while attacking (smoothed world position)
@@ -512,31 +619,14 @@ export class ArenaRenderer {
 			ctx.stroke();
 			ctx.restore();
 
-			ctx.fillStyle = isAllyTower ? "#2d6ea8" : "#a83c45";
-			ctx.beginPath();
-			ctx.arc(p.x, p.y, t.radius, 0, Math.PI * 2);
-			ctx.fill();
-			ctx.strokeStyle = t.team === viewerTeam ? "#7cc7ff" : "#ff8e96";
-			ctx.lineWidth = 4;
-			ctx.stroke();
-
-			if (t.platesRemaining > 0 && state.time < 360) {
-				ctx.strokeStyle = "#f2c96b";
-				ctx.lineWidth = 5;
-				for (let i = 0; i < t.platesRemaining; i += 1) {
-					const a0 = -Math.PI * 0.5 + i * ((Math.PI * 2) / 3) + 0.12;
-					ctx.beginPath();
-					ctx.arc(p.x, p.y, t.radius + 9, a0, a0 + 1.82);
-					ctx.stroke();
-				}
-			}
-			if (t.shield > 0) {
-				ctx.strokeStyle = "#8ee3ff";
-				ctx.lineWidth = 6;
-				ctx.beginPath();
-				ctx.arc(p.x, p.y, t.radius + 14, 0, Math.PI * 2);
-				ctx.stroke();
-			}
+			drawTowerStructure(
+				ctx,
+				t,
+				p,
+				isAllyTower,
+				this.animTime,
+				state.time < 360,
+			);
 			if (t.targetId) {
 				const target =
 					state.champions.find(
@@ -571,15 +661,7 @@ export class ArenaRenderer {
 			const p = toClientCoords(this.getSmoothPos(m.id, m.pos, dt), viewerTeam);
 			const isEnemy = m.team !== viewerTeam;
 			const executable = isEnemy && m.hp <= player.ad;
-			ctx.fillStyle = isEnemy ? "#cf5b63" : "#4b9be0";
-			ctx.beginPath();
-			ctx.arc(p.x, p.y, m.radius, 0, Math.PI * 2);
-			ctx.fill();
-			if (executable) {
-				ctx.strokeStyle = "#ffe082";
-				ctx.lineWidth = 3;
-				ctx.stroke();
-			}
+			drawMinionUnit(ctx, m, p, isEnemy, executable);
 			this.drawBar(
 				p.x,
 				p.y - m.radius - 10,
@@ -618,22 +700,7 @@ export class ArenaRenderer {
 				this.getSmoothPos(jm.id, jm.pos, dt),
 				viewerTeam,
 			);
-			ctx.fillStyle =
-				jm.kind === "blue_buff"
-					? "#4ea8de"
-					: jm.kind === "red_buff"
-						? "#e76f51"
-						: jm.kind === "scuttler"
-							? "#5ec2b7"
-							: jm.kind === "camp"
-								? "#6ba882"
-								: "#b06bf5";
-			ctx.beginPath();
-			ctx.arc(p.x, p.y, jm.radius, 0, Math.PI * 2);
-			ctx.fill();
-			ctx.strokeStyle = "#fff3b0";
-			ctx.lineWidth = 2.5;
-			ctx.stroke();
+			drawJungleUnit(ctx, jm, p, this.animTime);
 			this.drawBar(
 				p.x,
 				p.y - jm.radius - 12,
@@ -738,72 +805,20 @@ export class ArenaRenderer {
 					: this.getSmoothPos(c.id, c.pos, dt);
 			const p = toClientCoords(smoothW, viewerTeam);
 			const isPlayer = c.id === player.id;
-			const bob = Math.sin(this.animTime * 9) * (c.path.length > 0 ? 1.8 : 0.4);
-
-			ctx.save();
-			ctx.translate(p.x, p.y + bob);
-			ctx.fillStyle = "rgba(0,0,0,0.45)";
-			ctx.beginPath();
-			ctx.ellipse(0, 14, c.radius * 0.95, c.radius * 0.55, 0, 0, Math.PI * 2);
-			ctx.fill();
-
-			ctx.fillStyle = spec.colorPrimary;
-			ctx.strokeStyle = isPlayer
-				? "#fff3b0"
-				: c.team === viewerTeam
-					? "#54b8ff"
-					: "#f06870";
-			ctx.lineWidth = isPlayer ? 4 : 3;
-			ctx.beginPath();
-			const sides =
-				spec.silhouette === "octagon"
-					? 8
-					: spec.silhouette === "flower"
-						? 7
-						: spec.silhouette === "hexagon"
-							? 6
-							: spec.silhouette === "star" || spec.silhouette === "wings"
-								? 5
-								: spec.silhouette === "triangle"
-									? 3
-									: 4;
-			for (let i = 0; i < sides; i += 1) {
-				const a = (i * Math.PI * 2) / sides - Math.PI / 2;
-				const rx = Math.cos(a) * c.radius;
-				const ry = Math.sin(a) * c.radius;
-				if (i === 0) {
-					ctx.moveTo(rx, ry);
-				} else {
-					ctx.lineTo(rx, ry);
-				}
-			}
-			ctx.closePath();
-			ctx.fill();
-			ctx.stroke();
-
+			const isAlly = c.team === viewerTeam;
 			const f =
 				viewerTeam === "red" ? { x: -c.facing.x, y: -c.facing.y } : c.facing;
-			ctx.strokeStyle = spec.colorAccent;
-			ctx.lineWidth = 4;
-			ctx.beginPath();
-			ctx.moveTo(0, 0);
-			ctx.lineTo(f.x * (c.radius + 12), f.y * (c.radius + 12));
-			ctx.stroke();
-
-			if (c.recallRemaining > 0) {
-				ctx.strokeStyle = "#79d8ff";
-				ctx.lineWidth = 3;
-				ctx.beginPath();
-				ctx.arc(
-					0,
-					0,
-					c.radius + 12,
-					-Math.PI / 2,
-					-Math.PI / 2 + (1 - c.recallRemaining / 6) * Math.PI * 2,
-				);
-				ctx.stroke();
-			}
-			ctx.restore();
+			drawChampionUnit(
+				ctx,
+				c,
+				spec,
+				p,
+				f,
+				isPlayer,
+				isAlly,
+				this.animTime,
+				this.hitFlash.get(c.id) ?? 0,
+			);
 
 			this.drawBar(
 				p.x,
@@ -823,6 +838,18 @@ export class ArenaRenderer {
 				"#4ea8de",
 				"#090e14",
 			);
+		}
+
+		if (!settings.simpleEffects) {
+			for (const pt of this.particles) {
+				const pp = toClientCoords(pt.worldPos, viewerTeam);
+				ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+				ctx.fillStyle = pt.color;
+				ctx.beginPath();
+				ctx.arc(pp.x, pp.y, 3.5, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.globalAlpha = 1;
 		}
 
 		// Floating combat numbers
