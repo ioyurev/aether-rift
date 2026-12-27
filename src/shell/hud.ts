@@ -8,6 +8,7 @@ import type { ChampionState, GameState } from "../core/types";
 import { FACTIONS_LORE } from "../i18n/lore";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
+import { setTooltip } from "./tooltip";
 
 interface HudCallbacks {
 	readonly onRecall: () => void;
@@ -68,19 +69,36 @@ export class MatchHud {
 			const muted = callbacks.onToggleMute();
 			muteBtn.replaceChildren(createIcon(muted ? "mute" : "sound", 16));
 		});
+		setTooltip(muteBtn, "Звук", "Включить или выключить весь звук.");
 		const settingsBtn = this.makeTopBtn(
 			"settings",
 			"Настройки",
 			callbacks.onOpenSettings,
 		);
+		setTooltip(
+			settingsBtn,
+			"Настройки",
+			"Звук, диктор, графика и переключение режима ПК / Смартфон.",
+		);
 		const tabBtn = this.makeTopBtn("tab", "Сводка", () =>
 			this.toggleScoreboard(),
+		);
+		setTooltip(
+			tabBtn,
+			"Сводка матча (Tab)",
+			"Счёт, предметы, драконы, пинг игроков и кнопка сдачи.",
 		);
 		const fsBtn = this.makeTopBtn(
 			"fullscreen",
 			"На весь экран",
 			callbacks.onFullscreen,
 		);
+		setTooltip(
+			fsBtn,
+			"Полный экран",
+			"Развернуть или свернуть полноэкранный режим.",
+		);
+		setTooltip(this.netEl, "Задержка (пинг)", "Время отклика до хоста матча.");
 		top.append(
 			this.scoreEl,
 			this.timeEl,
@@ -149,6 +167,11 @@ export class MatchHud {
 		this.ramBtn.type = "button";
 		this.ramBtn.className = "hud-chip-btn quick-buy-btn";
 		this.ramBtn.textContent = "Призвать Таран";
+		setTooltip(
+			this.ramBtn,
+			"Призвать Таран Бездны",
+			"Выпускает осадного тарана на центральную линию.",
+		);
 		this.ramBtn.hidden = true;
 		this.ramBtn.addEventListener("click", () => callbacks.onSummonRam());
 		shopBar.append(shopBtn, this.quickBuyBtn, this.ramBtn);

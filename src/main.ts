@@ -82,6 +82,7 @@ import {
 	resolveIsDesktopUi,
 } from "./shell/settings-ui";
 import { ShopOverlay } from "./shell/shop-ui";
+import { installTooltipManager } from "./shell/tooltip";
 
 function createElement<K extends keyof HTMLElementTagNameMap>(
 	tag: K,
@@ -1494,4 +1495,5 @@ if ("serviceWorker" in navigator && window.location.protocol === "https:") {
 	});
 }
 
+installTooltipManager();
 mountShell(appRoot, RU_STRINGS);

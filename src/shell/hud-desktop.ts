@@ -1,11 +1,13 @@
-import { getChampionSpec } from "../core/champions";
+import { getChampionSpec, SUMMONER_SPELLS } from "../core/champions";
 import type { AdvisorPlan } from "../core/item-advisor";
-import { canBuyItem, type ItemSpec } from "../core/items";
+import { canBuyItem, getItemSpec, type ItemSpec } from "../core/items";
 import type { AbilitySlot, ChampionState } from "../core/types";
+import { CHAMPION_LORE, ITEM_LORE } from "../i18n/lore";
 import { createAbilityIcon } from "./ability-icons";
 import { createChampionEmblem } from "./champion-ui";
 import { createIcon } from "./icons";
 import { createItemIcon } from "./item-icons";
+import { setTooltip } from "./tooltip";
 
 interface DesktopDockCallbacks {
 	readonly onCast: (slot: AbilitySlot) => void;
@@ -117,6 +119,12 @@ export class DesktopHudDock {
 		rk.className = "pc-keycap";
 		rk.textContent = "B";
 		recBtn.append(rk);
+		setTooltip(
+			recBtn,
+			"Возврат на базу (B)",
+			"Канал 6 с (прерывается уроном). На фонтане удвоенная регенерация на 5 с.",
+			"Recall",
+		);
 		recBtn.addEventListener("click", () => callbacks.onRecall());
 
 		skillRow.append(s0, s1, recBtn);
@@ -151,6 +159,12 @@ export class DesktopHudDock {
 		shopBtn.type = "button";
 		shopBtn.className = "hud-chip-btn";
 		shopBtn.textContent = "Магазин (P)";
+		setTooltip(
+			shopBtn,
+			"Магазин предметов (P)",
+			"Открыть каталог из 18 предметов и динамического советника. Доступен на базе и до возрождения.",
+			"1 сапоги + 5 предметов",
+		);
 		shopBtn.addEventListener("click", () => callbacks.onToggleShop());
 		this.quickBtn = document.createElement("button");
 		this.quickBtn.type = "button";
@@ -214,14 +228,23 @@ export class DesktopHudDock {
 				createChampionEmblem(getChampionSpec(player.specId), 54),
 			);
 		}
+		const heroSpec = getChampionSpec(player.specId);
+		const heroLore = CHAMPION_LORE[player.specId];
+		setTooltip(
+			this.portraitEl,
+			heroLore ? `${heroSpec.name} — ${heroLore.epithet}` : heroSpec.name,
+			`HP ${Math.round(player.maxHp)} · Мана ${Math.round(player.maxMana)} · AD ${Math.round(player.ad)} · AP ${Math.round(player.ap)} · Броня ${Math.round(player.armor)} · МР ${Math.round(player.mr)} · Скор. ${Math.round(player.moveSpeed)} · Дальн. ${player.attackRange}`,
+			`Пассивка: ${heroSpec.passiveName}`,
+		);
 		this.statsEl.textContent = `Ур. ${player.level}\nAD ${Math.round(player.ad)}\nAP ${Math.round(player.ap)}\nБр ${Math.round(player.armor)}`;
 
 		for (const slot of ["q", "w", "e", "r"] as const) {
 			const btn = this.abilityBtns.get(slot);
 			const cd = this.abilityCds.get(slot);
 			const plus = this.abilityLvls.get(slot);
-			const unlocked = player.abilityLevels[slot] > 0;
-			const spec = getChampionSpec(player.specId).abilities[slot];
+			const rank = player.abilityLevels[slot];
+			const unlocked = rank > 0;
+			const spec = heroSpec.abilities[slot];
 			const rem = player.abilityCooldowns[slot];
 			if (btn && cd) {
 				if (specChanged) {
@@ -234,6 +257,26 @@ export class DesktopHudDock {
 						cd,
 					);
 				}
+				const effects: string[] = [];
+				if (spec.baseDamage > 0) {
+					effects.push(`урон ${spec.baseDamage}`);
+				}
+				if (spec.shield) {
+					effects.push(`щит ${spec.shield}`);
+				}
+				if (spec.heal) {
+					effects.push(`лечение ${spec.heal}`);
+				}
+				if (spec.ccType) {
+					effects.push(`контроль (${spec.ccType})`);
+				}
+				const tipBody = `${effects.length > 0 ? `${effects.join(", ")}. ` : ""}Удерживайте ${slot.toUpperCase()} для прицела, ПКМ — отмена. Ctrl+${slot.toUpperCase()} — прокачка.`;
+				setTooltip(
+					btn,
+					`${spec.name} (${slot.toUpperCase()})`,
+					tipBody,
+					`Ранг ${rank} · КД ${spec.cooldown} с · Мана ${spec.manaCost}`,
+				);
 				btn.disabled =
 					isDead || !unlocked || rem > 0.05 || player.mana < spec.manaCost;
 				btn.classList.toggle("is-locked", !unlocked);
@@ -250,15 +293,37 @@ export class DesktopHudDock {
 				const maxRank = slot === "r" ? 3 : 4;
 				const minLvl = slot === "r" ? 5 : 1;
 				plus.hidden =
-					player.skillPoints <= 0 ||
-					player.level < minLvl ||
-					player.abilityLevels[slot] >= maxRank;
+					player.skillPoints <= 0 || player.level < minLvl || rank >= maxRank;
+				setTooltip(
+					plus,
+					`Улучшить ${slot.toUpperCase()}`,
+					`Повысить ранг умения (${rank} → ${rank + 1}).`,
+					`Ctrl+${slot.toUpperCase()}`,
+				);
 			}
 		}
 
+		const spellDescriptions: Readonly<Record<string, string>> = {
+			flash: "Мгновенный телепорт на короткую дистанцию в сторону курсора.",
+			heal: "Лечит себя и ближайшего раненого союзника, временно ускоряет.",
+			smite: "Наносит чистый урон монстрам; после 4 лагерей замедляет врагов.",
+			ignite: "Наносит чистый урон и режет входящее лечение на 50 % (5 с).",
+		};
 		for (const i of [0, 1] as const) {
+			const spellId = player.summonerSpells[i];
+			const meta = SUMMONER_SPELLS[spellId];
+			const key = i === 0 ? "D" : "F";
 			const rem = player.summonerCooldowns[i];
 			const cd = this.summCds[i];
+			const btnEl = cd.parentElement;
+			if (btnEl) {
+				setTooltip(
+					btnEl,
+					`${meta.name} (${key})`,
+					spellDescriptions[spellId] ?? "",
+					`КД ${meta.cooldown} с`,
+				);
+			}
 			cd.hidden = rem <= 0.05;
 			if (!cd.hidden) {
 				cd.textContent = String(Math.ceil(rem));
@@ -286,6 +351,12 @@ export class DesktopHudDock {
 				player.gold,
 				advice.now.item,
 			);
+			setTooltip(
+				this.quickBtn,
+				`Совет: ${advice.now.item.name}`,
+				`${advice.now.reason}. ${advice.now.item.passiveText}.`,
+				`${advice.now.item.cost}g`,
+			);
 			this.quickBtn.replaceChildren(
 				createItemIcon(advice.now.item.id, 16),
 				document.createTextNode(
@@ -302,7 +373,16 @@ export class DesktopHudDock {
 			const id = ownedIds[i];
 			cell.className = id ? "pc-inv-slot is-filled" : "pc-inv-slot";
 			if (id) {
+				const item = getItemSpec(id);
+				setTooltip(
+					cell,
+					item.name,
+					`${item.passiveText}. ${ITEM_LORE[id] ?? ""}`.trim(),
+					`${item.cost}g`,
+				);
 				cell.replaceChildren(createItemIcon(id, 26));
+			} else {
+				setTooltip(cell, "Пустой слот", "Купите предмет в магазине (P).");
 			}
 			return cell;
 		});
