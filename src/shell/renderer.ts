@@ -417,9 +417,9 @@ export class ArenaRenderer {
 			ctx.setLineDash([]);
 		}
 
-		// Player attack range cue while attacking
+		// Player attack range cue while attacking (smoothed world position)
 		if (showAttackRange && player.deadTimer <= 0) {
-			const pc = toClientCoords(player.pos, viewerTeam);
+			const pc = toClientCoords(playerSmoothWorld, viewerTeam);
 			ctx.save();
 			ctx.strokeStyle = "rgba(180, 224, 255, 0.35)";
 			ctx.lineWidth = 2.5;
@@ -481,8 +481,10 @@ export class ArenaRenderer {
 			const isAllyTower = t.team === viewerTeam;
 			const playerInside =
 				!isAllyTower &&
-				Math.hypot(player.pos.x - t.pos.x, player.pos.y - t.pos.y) <=
-					t.attackRange;
+				Math.hypot(
+					playerSmoothWorld.x - t.pos.x,
+					playerSmoothWorld.y - t.pos.y,
+				) <= t.attackRange;
 			const targetingPlayer = !isAllyTower && t.targetId === player.id;
 
 			// Visible tower attack range ring for all live towers
@@ -541,9 +543,12 @@ export class ArenaRenderer {
 						(c) => c.id === t.targetId && c.deadTimer <= 0,
 					) ?? state.minions.find((m) => m.id === t.targetId);
 				if (target) {
-					const tp = toClientCoords(target.pos, viewerTeam);
-					ctx.strokeStyle = "rgba(255, 110, 110, 0.72)";
-					ctx.lineWidth = 3;
+					const smoothT = this.smoothPos.get(target.id) ?? target.pos;
+					const tp = toClientCoords(smoothT, viewerTeam);
+					ctx.strokeStyle = targetingPlayer
+						? "rgba(255, 68, 76, 0.95)"
+						: "rgba(255, 110, 110, 0.72)";
+					ctx.lineWidth = targetingPlayer ? 4.5 : 3;
 					ctx.beginPath();
 					ctx.moveTo(p.x, p.y);
 					ctx.lineTo(tp.x, tp.y);
@@ -609,7 +614,10 @@ export class ArenaRenderer {
 			if (!jm.alive) {
 				continue;
 			}
-			const p = toClientCoords(jm.pos, viewerTeam);
+			const p = toClientCoords(
+				this.getSmoothPos(jm.id, jm.pos, dt),
+				viewerTeam,
+			);
 			ctx.fillStyle =
 				jm.kind === "blue_buff"
 					? "#4ea8de"
@@ -689,7 +697,10 @@ export class ArenaRenderer {
 			ctx.stroke();
 		}
 		for (const pr of state.projectiles) {
-			const p = toClientCoords(pr.pos, viewerTeam);
+			const p = toClientCoords(
+				this.getSmoothPos(pr.id, pr.pos, dt),
+				viewerTeam,
+			);
 			ctx.fillStyle = pr.team === viewerTeam ? "#7be0ff" : "#ff8a92";
 			ctx.beginPath();
 			ctx.arc(p.x, p.y, Math.max(8, pr.width * 0.42), 0, Math.PI * 2);
@@ -880,7 +891,7 @@ export class ArenaRenderer {
 		ctx.stroke();
 
 		for (const m of visibleMinions) {
-			const p = toClientCoords(m.pos, viewerTeam);
+			const p = toClientCoords(this.smoothPos.get(m.id) ?? m.pos, viewerTeam);
 			ctx.fillStyle = m.team === viewerTeam ? "#54b8ff" : "#f06870";
 			ctx.fillRect(x0 + p.x * k - 1.25, y0 + p.y * k - 1.25, 2.5, 2.5);
 		}
@@ -925,7 +936,7 @@ export class ArenaRenderer {
 			if (c.deadTimer > 0 || !visibleChampIds.has(c.id)) {
 				continue;
 			}
-			const p = toClientCoords(c.pos, viewerTeam);
+			const p = toClientCoords(this.smoothPos.get(c.id) ?? c.pos, viewerTeam);
 			ctx.fillStyle =
 				c.id === player.id
 					? "#fff3b0"

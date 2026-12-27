@@ -103,12 +103,21 @@ export class TrysteroRoomConnector {
 		let opened = false;
 		let localCandidate: HostCandidate | null = null;
 		let remoteCandidate: HostCandidate | null = null;
+		let electRetryTimer: number | null = null;
+
+		const stopElectRetry = (): void => {
+			if (electRetryTimer !== null) {
+				window.clearInterval(electRetryTimer);
+				electRetryTimer = null;
+			}
+		};
 
 		const openLink = (role: "host" | "client"): void => {
 			if (opened) {
 				return;
 			}
 			opened = true;
+			stopElectRetry();
 			electedRole = role;
 			const link: P2pLink = {
 				role,
@@ -137,21 +146,29 @@ export class TrysteroRoomConnector {
 			}
 		};
 
-		const tryFinalizeElection = (): void => {
+		const tryFinalizeElection = (targetPeerId?: string): void => {
 			if (opened || !localCandidate || !remoteCandidate) {
 				return;
+			}
+			if (targetPeerId) {
+				void electAction.send(JSON.stringify(localCandidate), {
+					target: targetPeerId,
+				});
 			}
 			const hostId = electBestHost([localCandidate, remoteCandidate]);
 			openLink(hostId === self.peerId ? "host" : "client");
 		};
 
-		electAction.onMessage((raw) => {
+		electAction.onMessage((raw, ctx) => {
 			if (!autoElectHost) {
 				return;
 			}
 			try {
 				remoteCandidate = JSON.parse(raw) as HostCandidate;
-				tryFinalizeElection();
+				if (!localCandidate) {
+					localCandidate = this.readLocalMetrics(self.peerId, 80);
+				}
+				tryFinalizeElection(ctx.peerId);
 			} catch {
 				// ignore malformed election packet
 			}
@@ -174,11 +191,33 @@ export class TrysteroRoomConnector {
 				.then((rtt) => {
 					const ms = Math.round(rtt);
 					handlers.onRtt?.(ms);
-					localCandidate = this.readLocalMetrics(self.peerId, ms);
-					void electAction.send(JSON.stringify(localCandidate), {
-						target: ctx.peerId,
-					});
-					tryFinalizeElection();
+					if (!localCandidate) {
+						localCandidate = this.readLocalMetrics(self.peerId, ms);
+					}
+					const sendLocal = (): void => {
+						if (localCandidate && !opened && peers.has(ctx.peerId)) {
+							void electAction.send(JSON.stringify(localCandidate), {
+								target: ctx.peerId,
+							});
+						}
+					};
+					sendLocal();
+					let attempts = 0;
+					stopElectRetry();
+					electRetryTimer = window.setInterval(() => {
+						attempts += 1;
+						if (opened || attempts > 15) {
+							stopElectRetry();
+							if (!opened) {
+								handlers.onError?.(
+									"Не удалось согласовать хоста — снимите галку автовыбора",
+								);
+							}
+							return;
+						}
+						sendLocal();
+					}, 400);
+					tryFinalizeElection(ctx.peerId);
 				});
 		});
 

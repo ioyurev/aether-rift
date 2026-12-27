@@ -288,7 +288,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 						(roomState.countdownSec ?? 1) - 1,
 					);
 					if (roomState.countdownSec <= 0) {
+						roomState.started = true;
 						broadcastRoom();
+						window.setTimeout(broadcastRoom, 120);
 						launchRoomMatch();
 					} else {
 						broadcastRoom();
@@ -351,7 +353,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				String(msg.text ?? ""),
 			);
 		} else if (kind === "start" && fromPeer === roomState.hostPeerId) {
+			roomState.started = true;
 			broadcastRoom();
+			window.setTimeout(broadcastRoom, 120);
 			launchRoomMatch();
 			return;
 		}
@@ -437,7 +441,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 					roomState = incoming;
 					if (incoming.started && !wasStarted) {
 						launchRoomMatch();
-					} else {
+					} else if (!incoming.started) {
 						roomPanel.render(roomState, myPeerId, { onPickSlot: sendPickSlot });
 					}
 				} else if (activeLink?.role === "host") {

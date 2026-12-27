@@ -30,3 +30,4 @@ Run from repository root:
 - Keep `touch-action: none` on the arena surface and maintain `>= 44x44 px` hit targets on mobile controls.
 - Never commit secrets, personal tokens, or external backend credentials; the project ships as 100% static client code.
 - Authorized autonomous deploy: after all verification checks pass and a local commit is created on `main`, pushing to `origin main` (`GCM_INTERACTIVE=never`, `GIT_TERMINAL_PROMPT=0`) is permitted for this repository.
+- Live networking verification: unit tests of binary codecs do not substitute for end-to-end WebRTC checks. Every P2P room or sync fix must be verified across two live browser tabs or real devices before declaring networking complete.
