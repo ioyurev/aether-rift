@@ -263,9 +263,11 @@ export class RoomWaitingPanel {
 		this.statusEl.textContent =
 			room.countdownSec !== null
 				? `Все готовы! Старт через ${Math.ceil(room.countdownSec)} с...`
-				: isHost
-					? "Вы хост. Распределитесь по командам и нажмите «Готов»."
-					: "Ожидание готовности всех участников...";
+				: room.hostPeerId === "pending"
+					? `Подключено к релею, ожидание ответа от хоста комнаты ${room.code}... Проверьте код комнаты и обновите страницу у хоста.`
+					: isHost
+						? "Вы хост. Распределитесь по командам и нажмите «Готов»."
+						: "Ожидание готовности всех участников...";
 
 		const buildCol = (
 			team: "blue" | "red",

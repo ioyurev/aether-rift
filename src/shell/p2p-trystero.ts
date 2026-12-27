@@ -117,17 +117,36 @@ export class TrysteroRoomConnector {
 			return peers.size === 0;
 		};
 
+		const syncTransportMode = (): void => {
+			const nextMode: TransportMode =
+				peers.size > 0 && !hasNonWebRtcWsPeer()
+					? hasTurn
+						? "webrtc-turn"
+						: "webrtc"
+					: useWsFallback || (this.wsRelay.isConnected() && peers.size === 0)
+						? "ws-relay"
+						: hasTurn
+							? "webrtc-turn"
+							: "webrtc";
+			if (nextMode !== "ws-relay") {
+				useWsFallback = false;
+			}
+			if (this.transportMode !== nextMode) {
+				this.transportMode = nextMode;
+				handlers.onTransport?.(nextMode);
+			}
+		};
+
 		const activateWsFallback = (): void => {
 			if (!this.wsRelay.isConnected() || useWsFallback) {
 				return;
 			}
 			useWsFallback = true;
-			this.transportMode = "ws-relay";
-			handlers.onTransport?.("ws-relay");
+			syncTransportMode();
 		};
 
 		room.onError((err) => {
-			if (this.wsRelay.isConnected() || handlers.relayUrl) {
+			if (this.wsRelay.isConnected()) {
 				activateWsFallback();
 				return;
 			}
@@ -230,11 +249,13 @@ export class TrysteroRoomConnector {
 
 		room.onPeerJoin((ctx) => {
 			peers.add(ctx.peerId);
-			handlers.onPeerJoined?.(ctx.peerId);
+			syncTransportMode();
 			if (!autoElectHost) {
 				openLink(requestedRole);
+				handlers.onPeerJoined?.(ctx.peerId);
 				return;
 			}
+			handlers.onPeerJoined?.(ctx.peerId);
 			void room
 				.ping(ctx.peerId)
 				.catch(() => 80)
@@ -293,16 +314,14 @@ export class TrysteroRoomConnector {
 		if (handlers.relayUrl) {
 			this.wsRelay.connect(handlers.relayUrl, normalized, self.peerId, {
 				onPeerJoin: (peerId) => {
-					if (!peers.has(peerId)) {
-						this.transportMode = peers.size > 0 ? "webrtc-turn" : "ws-relay";
-						handlers.onTransport?.(this.transportMode);
-					}
-					handlers.onPeerJoined?.(peerId);
+					syncTransportMode();
 					if (!autoElectHost) {
 						openLink(requestedRole);
 					}
+					handlers.onPeerJoined?.(peerId);
 				},
 				onPeerLeave: (peerId) => {
+					syncTransportMode();
 					if (peers.size === 0) {
 						handlers.onPeerLeft?.(peerId);
 					}

@@ -83,6 +83,7 @@ interface WsRelayHandlers {
 	readonly onRoomMessage: (fromPeer: string, json: string) => void;
 	readonly onBinary: (buf: ArrayBuffer) => void;
 	readonly onOpenState: (connected: boolean) => void;
+	readonly onError?: (reason: string) => void;
 }
 
 export class WsRoomRelay {
@@ -155,6 +156,12 @@ export class WsRoomRelay {
 				}
 			} catch {
 				// ignore malformed relay packet
+			}
+		});
+
+		sock.addEventListener("error", () => {
+			if (!this.connected) {
+				handlers.onError?.("Не удалось подключиться к WebSocket-релею");
 			}
 		});
 
