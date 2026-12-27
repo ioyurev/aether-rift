@@ -21,6 +21,7 @@ interface DesktopDockCallbacks {
 	readonly onLevelUp: (slot: AbilitySlot) => void;
 	readonly onSummoner: (idx: 0 | 1) => void;
 	readonly onRecall: () => void;
+	readonly onSummonRam: () => void;
 	readonly onToggleShop: () => void;
 	readonly onQuickBuy: (item: ItemSpec) => void;
 	readonly onSendChat: (text: string) => void;
@@ -37,6 +38,7 @@ export class DesktopHudDock {
 	private readonly goldText: HTMLSpanElement;
 	private readonly quickBtn: HTMLButtonElement;
 	private readonly invGrid: HTMLDivElement;
+	private readonly ramBtn: HTMLButtonElement;
 	private readonly buffsEl: HTMLDivElement;
 	private readonly abilityBtns = new Map<AbilitySlot, HTMLButtonElement>();
 	private readonly abilityCds = new Map<AbilitySlot, HTMLSpanElement>();
@@ -135,7 +137,20 @@ export class DesktopHudDock {
 		);
 		recBtn.addEventListener("click", () => callbacks.onRecall());
 
-		skillRow.append(s0, s1, recBtn);
+		this.ramBtn = document.createElement("button");
+		this.ramBtn.type = "button";
+		this.ramBtn.className = "hud-chip-btn quick-buy-btn";
+		this.ramBtn.textContent = "Таран (G)";
+		this.ramBtn.hidden = true;
+		setTooltip(
+			this.ramBtn,
+			"Призвать Таран Бездны (G)",
+			"Выпускает осадного тарана на центральную линию.",
+			"Заряд получен",
+		);
+		this.ramBtn.addEventListener("click", () => callbacks.onSummonRam());
+
+		skillRow.append(s0, s1, recBtn, this.ramBtn);
 
 		const hpTrack = document.createElement("div");
 		hpTrack.className = "pc-bar hp";
@@ -233,6 +248,8 @@ export class DesktopHudDock {
 			return;
 		}
 		renderBuffsStrip(this.buffsEl, player, world);
+		const hasRam = Boolean(world && (world.ramCharges[player.id] ?? 0) > 0);
+		this.ramBtn.hidden = !hasRam;
 		const isDead = player.deadTimer > 0;
 		const specChanged = this.renderedSpec !== player.specId;
 		if (specChanged) {

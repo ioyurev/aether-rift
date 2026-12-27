@@ -45,11 +45,12 @@ export class MobileInputController {
 	private pendingAttackTap = false;
 	private focusMode: FocusMode = "auto";
 	private pendingCast: { slot: AbilitySlot; dir: Vec2 } | null = null;
+	private lastFlashDir: Vec2 = { x: 1, y: 0 };
 	private pendingSummoner: 0 | 1 | null = null;
 	private pendingRecall = false;
 	private pendingLevelUp: AbilitySlot | null = null;
 	private activeAim: {
-		slot: AbilitySlot;
+		slot: AbilitySlot | "flash";
 		pointerId: number;
 		origin: Vec2;
 		dir: Vec2;
@@ -57,6 +58,7 @@ export class MobileInputController {
 		radius: number;
 		cancelled: boolean;
 		shape: "line" | "circle" | "cone";
+		invertPreview?: boolean;
 	} | null = null;
 
 	constructor() {
@@ -177,8 +179,61 @@ export class MobileInputController {
 		this.spellCdLabels.set("s0", s0Cd);
 		s0.addEventListener("pointerdown", (e) => {
 			e.stopPropagation();
-			this.pendingSummoner = 0;
+			if (s0.disabled) {
+				return;
+			}
+			s0.setPointerCapture(e.pointerId);
+			this.activeAim = {
+				slot: "flash",
+				pointerId: e.pointerId,
+				origin: { x: e.clientX, y: e.clientY },
+				dir: { x: 1, y: 0 },
+				range: 260,
+				radius: 44,
+				cancelled: false,
+				shape: "line",
+			};
+			this.cancelZone.hidden = false;
 		});
+		s0.addEventListener("pointermove", (e) => {
+			if (
+				this.activeAim?.slot !== "flash" ||
+				this.activeAim.pointerId !== e.pointerId
+			) {
+				return;
+			}
+			const dx = e.clientX - this.activeAim.origin.x;
+			const dy = e.clientY - this.activeAim.origin.y;
+			const len = Math.hypot(dx, dy);
+			if (len > 10) {
+				this.activeAim.dir = { x: dx / len, y: dy / len };
+			}
+			const rect = this.cancelZone.getBoundingClientRect();
+			this.activeAim.cancelled =
+				e.clientX >= rect.left - 12 &&
+				e.clientX <= rect.right + 12 &&
+				e.clientY >= rect.top - 12 &&
+				e.clientY <= rect.bottom + 12;
+			this.cancelZone.classList.toggle("is-hot", this.activeAim.cancelled);
+		});
+		const endFlash = (e: PointerEvent): void => {
+			if (
+				this.activeAim?.slot !== "flash" ||
+				this.activeAim.pointerId !== e.pointerId
+			) {
+				return;
+			}
+			if (!this.activeAim.cancelled) {
+				this.pendingSummoner = 0;
+				this.pendingCast = null;
+				this.lastFlashDir = this.activeAim.dir;
+			}
+			this.activeAim = null;
+			this.cancelZone.hidden = true;
+			this.cancelZone.classList.remove("is-hot");
+		};
+		s0.addEventListener("pointerup", endFlash);
+		s0.addEventListener("pointercancel", endFlash);
 
 		const s1 = this.makeBtn(
 			"arc-btn btn-summoner pos-s1",
@@ -260,22 +315,26 @@ export class MobileInputController {
 	}
 
 	peekAim(): AimPreview {
-		return this.activeAim
-			? {
-					active: true,
-					dir: this.activeAim.dir,
-					range: this.activeAim.range,
-					radius: this.activeAim.radius,
-					cancelled: this.activeAim.cancelled,
-					shape: this.activeAim.shape,
-				}
-			: {
-					active: false,
-					dir: { x: 0, y: 0 },
-					range: 0,
-					radius: 0,
-					cancelled: false,
-				};
+		if (!this.activeAim) {
+			return {
+				active: false,
+				dir: { x: 0, y: 0 },
+				range: 0,
+				radius: 0,
+				cancelled: false,
+			};
+		}
+		const dir = this.activeAim.invertPreview
+			? { x: -this.activeAim.dir.x, y: -this.activeAim.dir.y }
+			: this.activeAim.dir;
+		return {
+			active: true,
+			dir,
+			range: this.activeAim.range,
+			radius: this.activeAim.radius,
+			cancelled: this.activeAim.cancelled,
+			shape: this.activeAim.shape,
+		};
 	}
 
 	sync(player: ChampionState): void {
@@ -347,6 +406,7 @@ export class MobileInputController {
 							radius: ab.radius ?? 80,
 							cancelled: false,
 							shape,
+							invertPreview: Boolean(ab.backwardDash),
 						};
 						this.cancelZone.hidden = false;
 					});
@@ -375,7 +435,7 @@ export class MobileInputController {
 						if (!this.activeAim || this.activeAim.pointerId !== e.pointerId) {
 							return;
 						}
-						if (!this.activeAim.cancelled) {
+						if (!this.activeAim.cancelled && this.activeAim.slot !== "flash") {
 							this.pendingCast = {
 								slot: this.activeAim.slot,
 								dir: this.activeAim.dir,
@@ -450,7 +510,11 @@ export class MobileInputController {
 			attackPressed: this.attackHeld || this.autoAttackActive || attackTap,
 			focusPreference: this.focusMode,
 			castSlot: cast?.slot,
-			castDir: cast ? toWorldDir(cast.dir, player.team) : undefined,
+			castDir: cast
+				? toWorldDir(cast.dir, player.team)
+				: summoner === 0
+					? toWorldDir(this.lastFlashDir, player.team)
+					: undefined,
 			summonerIndex: summoner ?? undefined,
 			recall,
 			levelUpSlot: levelUpSlot ?? undefined,

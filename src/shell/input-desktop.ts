@@ -13,6 +13,7 @@ export interface DesktopInputResult {
 	readonly castPos?: Vec2;
 	readonly summonerIndex?: 0 | 1;
 	readonly recall: boolean;
+	readonly summonRam: boolean;
 	readonly levelUpSlot?: AbilitySlot;
 	readonly aimPreview: AimPreview;
 }
@@ -25,10 +26,12 @@ export class DesktopInputController {
 	private autoAttackLatched = false;
 	private pendingStop = false;
 	private heldCastSlot: AbilitySlot | null = null;
+	private heldFlash = false;
 	private pendingCast: AbilitySlot | null = null;
 	private pendingLevelUp: AbilitySlot | null = null;
 	private pendingSummoner: 0 | 1 | null = null;
 	private pendingRecall = false;
+	private pendingSummonRam = false;
 	private cursorScreen: Vec2 = { x: 640, y: 360 };
 	private minimapDragging = false;
 	private lastHeldEmit = 0;
@@ -73,8 +76,9 @@ export class DesktopInputController {
 				return;
 			}
 			if (e.button === 2) {
-				if (this.heldCastSlot) {
+				if (this.heldCastSlot || this.heldFlash) {
 					this.heldCastSlot = null;
+					this.heldFlash = false;
 					return;
 				}
 				const mm = this.renderer.minimapToWorld(
@@ -108,6 +112,11 @@ export class DesktopInputController {
 		};
 
 		window.addEventListener("keyup", (e) => {
+			if (this.heldFlash && e.code === "KeyD") {
+				this.pendingSummoner = 0;
+				this.heldFlash = false;
+				return;
+			}
 			const slot = codeToSlot(e.code);
 			if (this.heldCastSlot && slot === this.heldCastSlot) {
 				this.pendingCast = this.heldCastSlot;
@@ -154,9 +163,11 @@ export class DesktopInputController {
 					this.heldCastSlot = slot;
 				}
 			} else if (code === "KeyD") {
-				this.pendingSummoner = 0;
+				this.heldFlash = true;
 			} else if (code === "KeyF") {
 				this.pendingSummoner = 1;
+			} else if (code === "KeyG") {
+				this.pendingSummonRam = true;
 			} else if (code === "KeyB") {
 				this.autoAttackLatched = false;
 				this.pendingRecall = true;
@@ -166,8 +177,35 @@ export class DesktopInputController {
 
 	peekAim(player: ChampionState): AimPreview {
 		this.lastTeam = player.team;
+		if (player.deadTimer > 0) {
+			return {
+				active: false,
+				dir: { x: 0, y: 0 },
+				range: 0,
+				radius: 0,
+				cancelled: false,
+			};
+		}
+		const cursorWorld = this.renderer.screenToWorld(
+			this.cursorScreen.x,
+			this.cursorScreen.y,
+			player.team,
+		);
+		const rawDir = normalize({
+			x: cursorWorld.x - player.pos.x,
+			y: cursorWorld.y - player.pos.y,
+		});
+		if (this.heldFlash && player.summonerCooldowns[0] <= 0.05) {
+			return {
+				active: true,
+				dir: toWorldDir(rawDir, player.team),
+				range: 260,
+				radius: 44,
+				cancelled: false,
+				shape: "line",
+			};
+		}
 		if (
-			player.deadTimer > 0 ||
 			!this.heldCastSlot ||
 			player.abilityLevels[this.heldCastSlot] <= 0 ||
 			player.abilityCooldowns[this.heldCastSlot] > 0.05 ||
@@ -182,19 +220,13 @@ export class DesktopInputController {
 				cancelled: false,
 			};
 		}
-		const cursorWorld = this.renderer.screenToWorld(
-			this.cursorScreen.x,
-			this.cursorScreen.y,
-			player.team,
-		);
-		const dir = normalize({
-			x: cursorWorld.x - player.pos.x,
-			y: cursorWorld.y - player.pos.y,
-		});
 		const ab = getChampionSpec(player.specId).abilities[this.heldCastSlot];
+		const displayDir = ab.backwardDash
+			? { x: -rawDir.x, y: -rawDir.y }
+			: rawDir;
 		return {
 			active: true,
-			dir: toWorldDir(dir, player.team),
+			dir: toWorldDir(displayDir, player.team),
 			range: ab.range || 160,
 			radius: ab.radius ?? 80,
 			cancelled: false,
@@ -254,6 +286,7 @@ export class DesktopInputController {
 				: undefined;
 		const summonerIndex = this.pendingSummoner ?? undefined;
 		const recall = this.pendingRecall;
+		const summonRam = this.pendingSummonRam;
 		const levelUpSlot = this.pendingLevelUp ?? undefined;
 
 		this.pendingStop = false;
@@ -261,6 +294,7 @@ export class DesktopInputController {
 		this.pendingCast = null;
 		this.pendingSummoner = null;
 		this.pendingRecall = false;
+		this.pendingSummonRam = false;
 		this.pendingLevelUp = null;
 
 		let aimPreview: AimPreview = {
@@ -303,6 +337,7 @@ export class DesktopInputController {
 			castPos: castSlot ? cursorWorld : undefined,
 			summonerIndex,
 			recall,
+			summonRam,
 			levelUpSlot,
 			aimPreview,
 		};

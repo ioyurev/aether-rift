@@ -1058,6 +1058,11 @@ function startMatch(
 		onRecall: () => {
 			pcRecall = true;
 		},
+		onSummonRam: () => {
+			if (summonVoidRam(world, player, "mid")) {
+				hud.showBanner("Таран Бездны призван на центр!");
+			}
+		},
 		onToggleShop: () => shop.toggle(),
 		onQuickBuy: (item) => {
 			if (isOnFountain()) {
@@ -1159,6 +1164,9 @@ function startMatch(
 			latestAim = m.aimPreview.active ? m.aimPreview : d.aimPreview;
 			if (d.stopNow) {
 				player.path = [];
+			}
+			if (d.summonRam && summonVoidRam(world, player, "mid")) {
+				hud.showBanner("Таран Бездны призван на центр!");
 			}
 			const cmd: PlayerCommand = {
 				championId: player.id,
