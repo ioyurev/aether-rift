@@ -390,7 +390,7 @@ export async function handler(event, context) {
 		if (!info) {
 			return emptyOk();
 		}
-		const rows = await listRoomConns(token, info.room, true);
+		const rows = await listRoomConns(token, info.room, parsed.kind !== "bin");
 		const target =
 			typeof parsed.to === "string" && parsed.to ? parsed.to : undefined;
 		await broadcastJson(

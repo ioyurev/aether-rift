@@ -15,7 +15,7 @@ export type TransportMode = "webrtc" | "webrtc-turn" | "ws-relay";
 interface TrysteroHandlers {
 	readonly relayUrl?: string;
 	readonly onOpen: (link: P2pLink) => void;
-	readonly onMessage: (buf: ArrayBuffer) => void;
+	readonly onMessage: (buf: ArrayBuffer, fromPeer?: string) => void;
 	readonly onClose: (reason: string) => void;
 	readonly onRtt?: (ms: number) => void;
 	readonly onTransport?: (mode: TransportMode) => void;
@@ -189,7 +189,15 @@ export class TrysteroRoomConnector {
 			electedRole = role;
 			const link: P2pLink = {
 				role,
-				send: (buf) => {
+				send: (buf, targetPeerId) => {
+					if (targetPeerId) {
+						if (peers.has(targetPeerId)) {
+							void action.send(buf, { target: targetPeerId });
+						} else if (this.wsRelay.isConnected()) {
+							this.wsRelay.sendBinary(buf, targetPeerId);
+						}
+						return;
+					}
 					if (useWsFallback || hasNonWebRtcWsPeer()) {
 						this.wsRelay.sendBinary(buf);
 					}
@@ -296,10 +304,10 @@ export class TrysteroRoomConnector {
 				});
 		});
 
-		action.onMessage((data) => {
+		action.onMessage((data, ctx) => {
 			const ab = toArrayBuffer(data);
 			if (ab) {
-				handlers.onMessage(ab);
+				handlers.onMessage(ab, ctx.peerId);
 			}
 		});
 
@@ -312,7 +320,7 @@ export class TrysteroRoomConnector {
 			if (peers.size === 0 && this.wsRelay.getPeers().size === 0) {
 				handlers.onClose(
 					electedRole === "host"
-						? "Клиент вышел — его место занял бот"
+						? "Все клиенты вышли — их места заняли боты"
 						: "Хост вышел — матч завершён",
 				);
 			}
@@ -332,6 +340,13 @@ export class TrysteroRoomConnector {
 					if (!peers.has(peerId)) {
 						handlers.onPeerLeft?.(peerId);
 					}
+					if (peers.size === 0 && this.wsRelay.getPeers().size === 0) {
+						handlers.onClose(
+							electedRole === "host"
+								? "Все клиенты вышли — их места заняли боты"
+								: "Хост вышел — матч завершён",
+						);
+					}
 				},
 				onRoomMessage: (fromPeer, json) => {
 					if (!opened && !autoElectHost) {
@@ -340,9 +355,9 @@ export class TrysteroRoomConnector {
 					}
 					handlers.onRoomMessage?.(fromPeer, json);
 				},
-				onBinary: (buf) => {
-					if (useWsFallback || peers.size === 0) {
-						handlers.onMessage(buf);
+				onBinary: (buf, fromPeer) => {
+					if (useWsFallback || !fromPeer || !peers.has(fromPeer)) {
+						handlers.onMessage(buf, fromPeer);
 					}
 				},
 				onRtt: (ms) => {

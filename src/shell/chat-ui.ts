@@ -79,6 +79,8 @@ export class MatchChatPanel {
 				callbacks.onSendText(this.inputEl.value);
 				this.inputEl.value = "";
 			}
+			this.inputEl.blur();
+			this.setExpanded(false);
 		};
 		sendBtn.addEventListener("click", send);
 		this.inputEl.addEventListener("keydown", (e) => {
@@ -86,6 +88,7 @@ export class MatchChatPanel {
 				e.preventDefault();
 				send();
 			} else if (e.key === "Escape") {
+				this.inputEl.blur();
 				this.setExpanded(false);
 			}
 		});

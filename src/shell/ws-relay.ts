@@ -1,10 +1,28 @@
 import { normalizeRelayBaseUrl } from "./relay-config";
 
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+	const bytes = new Uint8Array(buf);
+	let binary = "";
+	for (let i = 0; i < bytes.length; i += 1) {
+		binary += String.fromCharCode(bytes[i] ?? 0);
+	}
+	return btoa(binary);
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+	const binary = atob(b64);
+	const out = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i += 1) {
+		out[i] = binary.charCodeAt(i);
+	}
+	return out.buffer;
+}
+
 interface WsRelayHandlers {
 	readonly onPeerJoin: (peerId: string) => void;
 	readonly onPeerLeave: (peerId: string) => void;
 	readonly onRoomMessage: (fromPeer: string, json: string) => void;
-	readonly onBinary: (buf: ArrayBuffer) => void;
+	readonly onBinary: (buf: ArrayBuffer, fromPeer: string) => void;
 	readonly onOpenState: (connected: boolean) => void;
 	readonly onRtt?: (ms: number) => void;
 	readonly onError?: (reason: string) => void;
@@ -61,6 +79,12 @@ export class WsRoomRelay {
 			} else if (msg.kind === "sys_leave" && typeof msg.peerId === "string") {
 				this.peers.delete(msg.peerId);
 				handlers.onPeerLeave(msg.peerId);
+			} else if (
+				msg.kind === "bin" &&
+				typeof msg.from === "string" &&
+				typeof msg.data === "string"
+			) {
+				handlers.onBinary(base64ToArrayBuffer(msg.data), msg.from);
 			} else if (
 				msg.kind === "room" &&
 				typeof msg.from === "string" &&
@@ -129,7 +153,7 @@ export class WsRoomRelay {
 			if (ev.data instanceof ArrayBuffer) {
 				const bytes = new Uint8Array(ev.data);
 				if (bytes[0] !== 0x7b) {
-					handlers.onBinary(ev.data);
+					handlers.onBinary(ev.data, "");
 					return;
 				}
 				this.handleTextFrame(new TextDecoder().decode(bytes), peerId, handlers);
@@ -180,11 +204,17 @@ export class WsRoomRelay {
 		);
 	}
 
-	sendBinary(buf: ArrayBuffer): void {
+	sendBinary(buf: ArrayBuffer, targetPeerId?: string): void {
 		if (!this.isConnected() || !this.ws) {
 			return;
 		}
-		this.ws.send(buf);
+		this.ws.send(
+			JSON.stringify({
+				kind: "bin",
+				data: arrayBufferToBase64(buf),
+				...(targetPeerId ? { to: targetPeerId } : {}),
+			}),
+		);
 	}
 
 	close(): void {

@@ -19,7 +19,7 @@ interface LobbyCallbacks {
 	readonly onPeerJoined?: (peerId: string) => void;
 	readonly onPeerLeft?: (peerId: string) => void;
 	readonly onTransport?: (mode: TransportMode) => void;
-	readonly onMessage: (buf: ArrayBuffer) => void;
+	readonly onMessage: (buf: ArrayBuffer, fromPeer?: string) => void;
 	readonly onClosed: (reason: string) => void;
 	readonly onRtt?: (ms: number) => void;
 }

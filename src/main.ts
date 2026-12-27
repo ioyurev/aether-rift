@@ -259,7 +259,8 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		}),
 	);
 
-	let remoteInput: ClientInputPacket | null = null;
+	const remoteInputs = new Map<string, ClientInputPacket>();
+	const disconnectedPeers = new Set<string>();
 	let netCloseReason: string | null = null;
 	let netRttMs: number | null = null;
 	let activeLink: P2pLink | null = null;
@@ -331,13 +332,18 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		const participants = buildMatchParticipantsFromRoom(roomState);
 		const mySlot =
 			roomState.slots.find((s) => s.peerId === myPeerId) ?? roomState.slots[0];
-		const remoteSlot =
-			roomState.slots.find((s) => s.peerId !== null && s.peerId !== myPeerId) ??
-			null;
+		const remotePeers: RemotePeerBinding[] = [];
 		const slotNicknames: Record<string, string> = {};
 		for (const sl of roomState.slots) {
 			if (sl.peerId) {
 				slotNicknames[sl.slotId] = sl.nickname;
+				if (sl.peerId !== myPeerId) {
+					remotePeers.push({
+						peerId: sl.peerId,
+						slotId: sl.slotId,
+						team: sl.team,
+					});
+				}
 			}
 		}
 		if (!mySlot) {
@@ -352,11 +358,15 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			mySlot.spell2,
 			{
 				link: activeLink,
-				getRemoteInput: () => {
-					const pkt = remoteInput;
-					remoteInput = null;
+				hostPeerId:
+					roomState.hostPeerId !== "pending" ? roomState.hostPeerId : undefined,
+				remotePeers,
+				consumeRemoteInput: (peerId) => {
+					const pkt = remoteInputs.get(peerId) ?? null;
+					remoteInputs.delete(peerId);
 					return pkt;
 				},
+				isPeerDisconnected: (peerId) => disconnectedPeers.has(peerId),
 				setSnapshotListener: (cb) => {
 					onClientSnapshot = cb;
 				},
@@ -365,7 +375,6 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				getTransportMode: () => activeTrystero?.getTransportMode() ?? "webrtc",
 				canonicalParticipants: participants,
 				localSlotId: mySlot.slotId,
-				remoteSlotId: remoteSlot?.slotId ?? null,
 				slotNicknames,
 			},
 			playerNick,
@@ -499,6 +508,8 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		onLeave: () => {
 			stopRoomSyncTimer();
 			stopPostStartTimer();
+			remoteInputs.clear();
+			disconnectedPeers.clear();
 			void activeTrystero?.leave();
 			activeTrystero = null;
 			activeLink = null;
@@ -531,6 +542,8 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 	const lobby = new P2pLobbyPanel({
 		onEnterRoom: (code, link, trystero) => {
 			p2pModal.hidden = true;
+			remoteInputs.clear();
+			disconnectedPeers.clear();
 			activeLink = link;
 			activeTrystero = trystero;
 			netCloseReason = null;
@@ -618,7 +631,18 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			}
 		},
 		onPeerLeft: (peerId) => {
-			if (activeLink?.role === "host" && roomState && !roomState.started) {
+			if (!roomState) {
+				return;
+			}
+			if (roomState.started) {
+				disconnectedPeers.add(peerId);
+				remoteInputs.delete(peerId);
+				if (activeLink?.role === "client" && peerId === roomState.hostPeerId) {
+					netCloseReason = "Хост вышел — матч завершён";
+				}
+				return;
+			}
+			if (activeLink?.role === "host") {
 				if (roomState.versionMismatchPeers) {
 					delete roomState.versionMismatchPeers[peerId];
 				}
@@ -630,9 +654,15 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		onConnected: (link) => {
 			stopBg();
 			activeLink = link;
+			remoteInputs.clear();
+			disconnectedPeers.clear();
 			netCloseReason = null;
 			netRttMs = 0;
 			const assignedTeam: Team = link.role === "host" ? "blue" : "red";
+			const manualRemote: RemotePeerBinding[] =
+				link.role === "host"
+					? [{ peerId: "manual", slotId: "enemy_0", team: "red" }]
+					: [];
 			startMatch(
 				root,
 				strings,
@@ -642,11 +672,13 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				selectedSpell2,
 				{
 					link,
-					getRemoteInput: () => {
-						const pkt = remoteInput;
-						remoteInput = null;
+					remotePeers: manualRemote,
+					consumeRemoteInput: (peerId) => {
+						const pkt = remoteInputs.get(peerId) ?? null;
+						remoteInputs.delete(peerId);
 						return pkt;
 					},
+					isPeerDisconnected: (peerId) => disconnectedPeers.has(peerId),
 					setSnapshotListener: (cb) => {
 						onClientSnapshot = cb;
 					},
@@ -658,10 +690,11 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 				selectedTrinket,
 			);
 		},
-		onMessage: (buf) => {
+		onMessage: (buf, fromPeer) => {
 			if (activeLink?.role === "host") {
 				try {
-					remoteInput = decodeClientInput(buf);
+					const pkt = decodeClientInput(buf);
+					remoteInputs.set(fromPeer || "manual", pkt);
 				} catch {
 					// ignore malformed peer frame
 				}
@@ -671,7 +704,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		},
 		onClosed: (reason) => {
 			netCloseReason = reason;
-			remoteInput = null;
+			remoteInputs.clear();
 		},
 		onTransport: (mode) => {
 			roomPanel.setTransportLabel(mode);
@@ -975,9 +1008,18 @@ function buildEnemyList(enemies: readonly ChampionState[]): EnemySummary[] {
 	});
 }
 
+interface RemotePeerBinding {
+	readonly peerId: string;
+	readonly slotId: string;
+	readonly team: Team;
+}
+
 interface P2pRuntime {
 	readonly link: P2pLink;
-	readonly getRemoteInput: () => ClientInputPacket | null;
+	readonly hostPeerId?: string;
+	readonly remotePeers: readonly RemotePeerBinding[];
+	readonly consumeRemoteInput: (peerId: string) => ClientInputPacket | null;
+	readonly isPeerDisconnected: (peerId: string) => boolean;
 	readonly setSnapshotListener: (
 		cb: ((buf: ArrayBuffer) => void) | null,
 	) => void;
@@ -988,7 +1030,6 @@ interface P2pRuntime {
 		typeof buildMatchParticipantsFromRoom
 	>;
 	readonly localSlotId?: string;
-	readonly remoteSlotId?: string | null;
 	readonly slotNicknames?: Readonly<Record<string, string>>;
 }
 
@@ -1445,15 +1486,11 @@ function startMatch(
 	const onResize = (): void => renderer.resize();
 	window.addEventListener("resize", onResize);
 
-	const remotePeerChampId =
-		p2p?.link.role === "host" ? (p2p.remoteSlotId ?? "enemy_0") : null;
-	const remoteTeam: Team =
-		(remotePeerChampId
-			? state.champions.find((c) => c.id === remotePeerChampId)?.team
-			: undefined) ?? enemyTeam;
+	const remotePeers: readonly RemotePeerBinding[] =
+		p2p?.link.role === "host" ? p2p.remotePeers : [];
 	let netSeq = 0;
 	let netSendAcc = 0;
-	let lastRemoteInput: ClientInputPacket | null = null;
+	const lastRemoteInputs = new Map<string, ClientInputPacket>();
 	let lastSentInputSig = "";
 	let lastInputSendMs = 0;
 	if (p2p?.link.role === "client") {
@@ -1560,6 +1597,7 @@ function startMatch(
 							recall: Boolean(cmd.recall),
 							levelUpSlot: cmd.levelUpSlot,
 						}),
+						p2p.hostPeerId,
 					);
 				}
 				for (const fx of state.attackFx) {
@@ -1576,16 +1614,33 @@ function startMatch(
 				acc -= SIM_TICK_DT;
 				continue;
 			}
-			const peerDisconnected = Boolean(p2p?.getCloseReason());
+			const allDisconnected = Boolean(p2p?.getCloseReason());
 			const activeBotIds = new Set(botIds);
-			const freshPeerInput =
-				remotePeerChampId && !peerDisconnected ? p2p?.getRemoteInput() : null;
-			if (freshPeerInput) {
-				lastRemoteInput = freshPeerInput;
-			}
-			const peerControlled = Boolean(remotePeerChampId) && !peerDisconnected;
-			if (remotePeerChampId && peerControlled) {
-				activeBotIds.delete(remotePeerChampId);
+			const humanPeerCmds: PlayerCommand[] = [];
+			if (p2p?.link.role === "host") {
+				for (const rp of remotePeers) {
+					const gone = allDisconnected || p2p.isPeerDisconnected(rp.peerId);
+					if (gone) {
+						continue;
+					}
+					activeBotIds.delete(rp.slotId);
+					const fresh = p2p.consumeRemoteInput(rp.peerId);
+					if (fresh) {
+						lastRemoteInputs.set(rp.peerId, fresh);
+					}
+					const saved = lastRemoteInputs.get(rp.peerId);
+					if (saved) {
+						const peerCmd = fresh ?? {
+							...saved,
+							moveTarget: undefined,
+							castSlot: undefined,
+							summonerIndex: undefined,
+							recall: false,
+							levelUpSlot: undefined,
+						};
+						humanPeerCmds.push({ championId: rp.slotId, ...peerCmd });
+					}
+				}
 			}
 			const botCmds = computeBotCommands(
 				state,
@@ -1595,18 +1650,7 @@ function startMatch(
 				botMemory,
 				activeBotIds,
 			);
-			const allCmds: PlayerCommand[] = [cmd, ...botCmds];
-			if (remotePeerChampId && peerControlled && lastRemoteInput) {
-				const peerCmd = freshPeerInput ?? {
-					...lastRemoteInput,
-					moveTarget: undefined,
-					castSlot: undefined,
-					summonerIndex: undefined,
-					recall: false,
-					levelUpSlot: undefined,
-				};
-				allCmds.push({ championId: remotePeerChampId, ...peerCmd });
-			}
+			const allCmds: PlayerCommand[] = [cmd, ...botCmds, ...humanPeerCmds];
 			stepSimulation(state, allCmds, SIM_TICK_DT, navGrid);
 			if (
 				cmd.attackPressed &&
@@ -1689,7 +1733,30 @@ function startMatch(
 				p2p.getTransportMode?.() === "ws-relay" ? 0.22 : 0.05;
 			if (netSendAcc >= sendInterval) {
 				netSendAcc = 0;
-				p2p.link.send(encodeSnapshotForTeam(state, world, vision, remoteTeam));
+				let blueSnap: ArrayBuffer | null = null;
+				let redSnap: ArrayBuffer | null = null;
+				for (const rp of remotePeers) {
+					if (p2p.isPeerDisconnected(rp.peerId)) {
+						continue;
+					}
+					if (rp.team === "blue") {
+						if (!blueSnap) {
+							blueSnap = encodeSnapshotForTeam(state, world, vision, "blue");
+						}
+						p2p.link.send(
+							blueSnap,
+							rp.peerId === "manual" ? undefined : rp.peerId,
+						);
+					} else {
+						if (!redSnap) {
+							redSnap = encodeSnapshotForTeam(state, world, vision, "red");
+						}
+						p2p.link.send(
+							redSnap,
+							rp.peerId === "manual" ? undefined : rp.peerId,
+						);
+					}
+				}
 			}
 		}
 		const rawRtt = p2p?.getRttMs() ?? null;
@@ -1703,8 +1770,12 @@ function startMatch(
 					: rttText
 			: "0 мс";
 		const peerPings: Record<string, number> = { [player.id]: myPingMs };
-		if (p2p && remotePeerChampId && !p2p.getCloseReason() && rawRtt !== null) {
-			peerPings[remotePeerChampId] = rawRtt;
+		if (p2p?.link.role === "host" && !p2p.getCloseReason() && rawRtt !== null) {
+			for (const rp of remotePeers) {
+				if (!p2p.isPeerDisconnected(rp.peerId)) {
+					peerPings[rp.slotId] = rawRtt;
+				}
+			}
 		}
 		const camPos = renderer.getCameraClientPos();
 		if (lastTickCmd.castSlot) {

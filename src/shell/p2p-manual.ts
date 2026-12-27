@@ -63,13 +63,13 @@ export function toArrayBuffer(data: unknown): ArrayBuffer | null {
 
 export interface P2pLink {
 	readonly role: "host" | "client";
-	send(buf: ArrayBuffer): void;
+	send(buf: ArrayBuffer, targetPeerId?: string): void;
 	close(): void;
 }
 
 interface LinkHandlers {
 	readonly onOpen: (link: P2pLink) => void;
-	readonly onMessage: (buf: ArrayBuffer) => void;
+	readonly onMessage: (buf: ArrayBuffer, fromPeer?: string) => void;
 	readonly onClose: (reason: string) => void;
 }
 
@@ -97,7 +97,7 @@ export class ManualP2pConnector {
 		ch.addEventListener("message", (ev) => {
 			const ab = toArrayBuffer(ev.data);
 			if (ab) {
-				handlers.onMessage(ab);
+				handlers.onMessage(ab, "manual");
 			}
 		});
 		ch.addEventListener("close", () => handlers.onClose("Канал P2P закрыт"));
