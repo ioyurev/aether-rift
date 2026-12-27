@@ -15,6 +15,7 @@ import {
 	summonVoidRam,
 } from "./core/jungle";
 import { dist, FOUNTAINS, MAP_WALLS, toClientCoords } from "./core/map";
+import { MultiKillTracker } from "./core/match-meta";
 import {
 	buildMatchRecord,
 	computeAggregateStats,
@@ -977,8 +978,7 @@ function startMatch(
 	let prevBlueLord = 0;
 	let prevRedLord = 0;
 	let lastCombatTime = Number.NEGATIVE_INFINITY;
-	let multiKillCount = 0;
-	let lastKillTime = Number.NEGATIVE_INFINITY;
+	const multiKillTracker = new MultiKillTracker();
 	let endJinglePlayed = false;
 
 	let rafId = 0;
@@ -1361,31 +1361,40 @@ function startMatch(
 					);
 				}
 			} else if (ev.kind === "kill") {
-				multiKillCount =
-					state.time - lastKillTime <= 10 ? multiKillCount + 1 : 1;
-				lastKillTime = state.time;
+				if (ev.targetId) {
+					multiKillTracker.reset(ev.targetId);
+				}
+				const actor = ev.actorId
+					? state.champions.find((c) => c.id === ev.actorId)
+					: undefined;
+				const actorName = actor
+					? getChampionSpec(actor.specId).name
+					: "Чемпион";
+				const streak = ev.actorId
+					? multiKillTracker.recordKill(ev.actorId, ev.time)
+					: 1;
 				lastCombatTime = state.time;
 				const killJingle =
-					multiKillCount >= 5
+					streak >= 5
 						? "penta_kill"
-						: multiKillCount === 4
+						: streak === 4
 							? "quadra_kill"
-							: multiKillCount === 3
+							: streak === 3
 								? "triple_kill"
-								: multiKillCount === 2
+								: streak === 2
 									? "double_kill"
 									: null;
 				if (killJingle) {
 					appAudio.playJingle(killJingle);
-					hud.showBanner(
-						multiKillCount >= 5
-							? "Пента-убийство!"
-							: multiKillCount === 4
-								? "Четверное убийство!"
-								: multiKillCount === 3
-									? "Тройное убийство!"
-									: "Двойное убийство!",
-					);
+					const label =
+						streak >= 5
+							? "пента-убийство"
+							: streak === 4
+								? "четверное убийство"
+								: streak === 3
+									? "тройное убийство"
+									: "двойное убийство";
+					hud.showBanner(`${actorName}: ${label}!`);
 				}
 			} else if (ev.kind === "tower_destroyed") {
 				appAudio.playJingle("tower_destroyed");

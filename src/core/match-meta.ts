@@ -41,3 +41,23 @@ export function computeMvp(
 export function canSurrender(matchTime: number): boolean {
 	return matchTime >= 300;
 }
+
+export class MultiKillTracker {
+	private readonly streaks = new Map<
+		string,
+		{ count: number; lastAt: number }
+	>();
+
+	recordKill(actorId: string, matchTime: number): number {
+		const prev = this.streaks.get(actorId);
+		const windowSec = prev && prev.count >= 4 ? 30 : 10;
+		const count =
+			prev && matchTime - prev.lastAt <= windowSec ? prev.count + 1 : 1;
+		this.streaks.set(actorId, { count, lastAt: matchTime });
+		return count;
+	}
+
+	reset(actorId: string): void {
+		this.streaks.delete(actorId);
+	}
+}
