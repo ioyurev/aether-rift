@@ -1423,16 +1423,25 @@ body {
 	.shop-bar {
 		top: auto;
 		bottom: 58px;
-		left: 44%;
-		transform: translateX(-50%);
-		max-width: none;
+		left: 36vw;
+		transform: none;
+		max-width: calc(64vw - 12px);
 		flex-wrap: nowrap;
 		gap: 4px;
 	}
 
+	.shop-bar .quick-buy-btn {
+		max-width: 175px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	.mob-buffs-strip {
-		bottom: 94px;
-		left: 44%;
+		bottom: 96px;
+		left: 36vw;
+		transform: none;
+		justify-content: flex-start;
 	}
 
 	.chat-feed {
@@ -1456,7 +1465,7 @@ body {
 
 	.joy-zone {
 		top: 106px;
-		width: 40vw;
+		width: 34vw;
 	}
 
 	.hud-bottom {

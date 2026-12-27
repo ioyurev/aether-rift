@@ -11,7 +11,7 @@ const DEFAULT_SEND_BASE =
 const TABLE_ROOMS = process.env.TABLE_ROOMS?.trim() || "rift_rooms";
 const TABLE_CONNS = process.env.TABLE_CONNS?.trim() || "rift_conns";
 const CONN_TTL_SEC = 3900;
-const CACHE_TTL_MS = 10_000;
+const CACHE_TTL_MS = 2_000;
 
 let tablesReady = false;
 const connCache = new Map();
@@ -390,7 +390,7 @@ export async function handler(event, context) {
 		if (!info) {
 			return emptyOk();
 		}
-		const rows = await listRoomConns(token, info.room);
+		const rows = await listRoomConns(token, info.room, true);
 		const target =
 			typeof parsed.to === "string" && parsed.to ? parsed.to : undefined;
 		await broadcastJson(

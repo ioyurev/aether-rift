@@ -268,6 +268,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		typeof __BUILD_HASH__ !== "undefined" ? __BUILD_HASH__ : "dev";
 	let roomState: RoomState | null = null;
 	let roomSyncTimer: number | null = null;
+	let postStartTimer: number | null = null;
 	let myPeerId = "local";
 	let playerNick = gameplaySettings.nickname || "Игрок";
 	if (!gameplaySettings.nickname) {
@@ -281,6 +282,13 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		}
 	}
 	let onClientSnapshot: ((buf: ArrayBuffer) => void) | null = null;
+
+	const stopPostStartTimer = (): void => {
+		if (postStartTimer !== null) {
+			window.clearInterval(postStartTimer);
+			postStartTimer = null;
+		}
+	};
 
 	const stopRoomSyncTimer = (): void => {
 		if (roomSyncTimer !== null) {
@@ -451,7 +459,16 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		} else if (kind === "start" && fromPeer === roomState.hostPeerId) {
 			roomState.started = true;
 			broadcastRoom();
-			window.setTimeout(broadcastRoom, 120);
+			stopPostStartTimer();
+			let repeats = 0;
+			postStartTimer = window.setInterval(() => {
+				repeats += 1;
+				if (!roomState?.started || repeats > 8) {
+					stopPostStartTimer();
+					return;
+				}
+				broadcastRoom();
+			}, 900);
 			launchRoomMatch();
 			return;
 		}
@@ -481,6 +498,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		onPickLoadout: () => loadoutBar.openModal("keystone"),
 		onLeave: () => {
 			stopRoomSyncTimer();
+			stopPostStartTimer();
 			void activeTrystero?.leave();
 			activeTrystero = null;
 			activeLink = null;
