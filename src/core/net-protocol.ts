@@ -1,14 +1,20 @@
+import type { JungleMonster, WorldState } from "./jungle";
 import { MAP_BUSHES, MAP_SIZE } from "./map";
 import type {
 	AbilitySlot,
 	GameState,
+	MinionState,
 	PlayerCommand,
 	Team,
 	Vec2,
 } from "./types";
-import { filterVisibleForTeam, type VisionState } from "./vision";
+import {
+	filterVisibleForTeam,
+	isPositionVisibleToTeam,
+	type VisionState,
+} from "./vision";
 
-export const PROTO_VERSION = 1;
+export const PROTO_VERSION = 2;
 const PACKET_INPUT = 1;
 const PACKET_SNAPSHOT = 2;
 
@@ -17,6 +23,23 @@ const FOCUS_MODES: readonly NonNullable<PlayerCommand["focusPreference"]>[] = [
 	"auto",
 	"minion",
 	"tower",
+];
+const MINION_KINDS: readonly MinionState["kind"][] = [
+	"melee",
+	"ranged",
+	"cannon",
+	"super",
+];
+const MONSTER_KINDS: readonly JungleMonster["kind"][] = [
+	"blue_buff",
+	"red_buff",
+	"scuttler",
+	"dragon_fire",
+	"dragon_earth",
+	"dragon_ocean",
+	"elder_dragon",
+	"void_ram",
+	"rift_lord",
 ];
 
 const enc = new TextEncoder();
@@ -140,6 +163,7 @@ interface SnapshotChampion {
 	readonly id: string;
 	readonly team: Team;
 	readonly pos: Vec2;
+	readonly facing: Vec2;
 	readonly hp: number;
 	readonly maxHp: number;
 	readonly mana: number;
@@ -148,11 +172,16 @@ interface SnapshotChampion {
 	readonly gold: number;
 	readonly kills: number;
 	readonly deaths: number;
+	readonly assists: number;
+	readonly cs: number;
+	readonly deadTimer: number;
+	readonly recallRemaining: number;
 }
 
 interface SnapshotMinion {
 	readonly id: string;
 	readonly team: Team;
+	readonly kind: MinionState["kind"];
 	readonly pos: Vec2;
 	readonly hpRatio: number;
 }
@@ -162,6 +191,42 @@ interface SnapshotTower {
 	readonly hpRatio: number;
 	readonly plates: number;
 	readonly destroyed: boolean;
+	readonly shieldRatio: number;
+	readonly targetId: string | null;
+}
+
+interface SnapshotProjectile {
+	readonly team: Team;
+	readonly pos: Vec2;
+	readonly width: number;
+}
+
+interface SnapshotZone {
+	readonly team: Team;
+	readonly pos: Vec2;
+	readonly radius: number;
+}
+
+interface SnapshotFx {
+	readonly from: Vec2;
+	readonly to: Vec2;
+	readonly kind: "slash" | "bolt";
+	readonly team: Team;
+	readonly remaining: number;
+	readonly maxLife: number;
+}
+
+interface SnapshotMonster {
+	readonly id: string;
+	readonly kind: JungleMonster["kind"];
+	readonly pos: Vec2;
+	readonly hpRatio: number;
+	readonly alive: boolean;
+}
+
+interface SnapshotPlant {
+	readonly id: string;
+	readonly alive: boolean;
 }
 
 export interface DecodedSnapshot {
@@ -171,6 +236,11 @@ export interface DecodedSnapshot {
 	readonly champions: SnapshotChampion[];
 	readonly minions: SnapshotMinion[];
 	readonly towers: SnapshotTower[];
+	readonly projectiles: SnapshotProjectile[];
+	readonly zones: SnapshotZone[];
+	readonly attackFx: SnapshotFx[];
+	readonly monsters: SnapshotMonster[];
+	readonly plants: SnapshotPlant[];
 }
 
 class BinaryWriter {
@@ -178,6 +248,10 @@ class BinaryWriter {
 
 	u8(v: number): void {
 		this.bytes.push(v & 0xff);
+	}
+
+	i8(v: number): void {
+		this.bytes.push((v < 0 ? v + 256 : v) & 0xff);
 	}
 
 	u16(v: number): void {
@@ -222,6 +296,12 @@ class BinaryReader {
 		return v;
 	}
 
+	i8(): number {
+		const v = this.view.getInt8(this.offset);
+		this.offset += 1;
+		return v;
+	}
+
 	u16(): number {
 		const v = this.view.getUint16(this.offset, true);
 		this.offset += 2;
@@ -244,6 +324,7 @@ class BinaryReader {
 
 export function encodeSnapshotForTeam(
 	state: GameState,
+	world: WorldState,
 	vision: VisionState,
 	viewerTeam: Team,
 ): ArrayBuffer {
@@ -261,6 +342,8 @@ export function encodeSnapshotForTeam(
 		w.u8(c.team === "blue" ? 0 : 1);
 		w.u16(qCoord(c.pos.x));
 		w.u16(qCoord(c.pos.y));
+		w.i8(qDir(c.facing.x));
+		w.i8(qDir(c.facing.y));
 		w.u16(c.hp);
 		w.u16(c.maxHp);
 		w.u16(c.mana);
@@ -269,12 +352,17 @@ export function encodeSnapshotForTeam(
 		w.u16(c.gold);
 		w.u8(c.kills);
 		w.u8(c.deaths);
+		w.u8(c.assists);
+		w.u16(c.cs);
+		w.u8(Math.min(255, Math.round(c.deadTimer * 4)));
+		w.u8(Math.min(255, Math.round(c.recallRemaining * 20)));
 	}
 
 	w.u16(visible.minions.length);
 	for (const m of visible.minions) {
 		w.str(m.id);
-		w.u8(m.team === "blue" ? 0 : 1);
+		const kIdx = Math.max(0, MINION_KINDS.indexOf(m.kind));
+		w.u8((m.team === "blue" ? 0 : 1) | (kIdx << 1));
 		w.u16(qCoord(m.pos.x));
 		w.u16(qCoord(m.pos.y));
 		w.u8(Math.round((m.hp / m.maxHp) * 255));
@@ -285,6 +373,62 @@ export function encodeSnapshotForTeam(
 		w.str(t.id);
 		w.u8(Math.round((t.hp / t.maxHp) * 255));
 		w.u8(t.platesRemaining | (t.destroyed ? 128 : 0));
+		w.u8(Math.round((t.shield / t.maxHp) * 255));
+		w.str(t.targetId ?? "");
+	}
+
+	const visProj = state.projectiles.filter(
+		(p) =>
+			p.team === viewerTeam ||
+			isPositionVisibleToTeam(state, vision, p.pos, viewerTeam),
+	);
+	w.u8(Math.min(255, visProj.length));
+	for (const p of visProj.slice(0, 255)) {
+		w.u8(p.team === "blue" ? 0 : 1);
+		w.u16(qCoord(p.pos.x));
+		w.u16(qCoord(p.pos.y));
+		w.u8(Math.min(255, Math.round(p.width)));
+	}
+
+	const visZones = state.zones.filter(
+		(z) =>
+			z.team === viewerTeam ||
+			isPositionVisibleToTeam(state, vision, z.pos, viewerTeam),
+	);
+	w.u8(Math.min(255, visZones.length));
+	for (const z of visZones.slice(0, 255)) {
+		w.u8(z.team === "blue" ? 0 : 1);
+		w.u16(qCoord(z.pos.x));
+		w.u16(qCoord(z.pos.y));
+		w.u16(Math.round(z.radius));
+	}
+
+	const visFx = state.attackFx.slice(0, 60);
+	w.u8(visFx.length);
+	for (const fx of visFx) {
+		w.u8((fx.team === "blue" ? 0 : 1) | (fx.kind === "bolt" ? 2 : 0));
+		w.u16(qCoord(fx.from.x));
+		w.u16(qCoord(fx.from.y));
+		w.u16(qCoord(fx.to.x));
+		w.u16(qCoord(fx.to.y));
+		w.u8(Math.min(255, Math.round(fx.remaining * 255)));
+		w.u8(Math.max(1, Math.min(255, Math.round(fx.maxLife * 255))));
+	}
+
+	w.u8(world.monsters.length);
+	for (const jm of world.monsters) {
+		w.str(jm.id);
+		const mk = Math.max(0, MONSTER_KINDS.indexOf(jm.kind));
+		w.u8((jm.alive ? 128 : 0) | (mk & 127));
+		w.u16(qCoord(jm.pos.x));
+		w.u16(qCoord(jm.pos.y));
+		w.u8(Math.round((jm.hp / jm.maxHp) * 255));
+	}
+
+	w.u8(world.plants.length);
+	for (const pl of world.plants) {
+		w.str(pl.id);
+		w.u8(pl.alive ? 1 : 0);
 	}
 	return w.toBuffer();
 }
@@ -311,6 +455,7 @@ export function decodeSnapshot(buf: ArrayBuffer): DecodedSnapshot {
 			id: r.str(),
 			team: r.u8() === 0 ? "blue" : "red",
 			pos: { x: uqCoord(r.u16()), y: uqCoord(r.u16()) },
+			facing: { x: uqDir(r.i8()), y: uqDir(r.i8()) },
 			hp: r.u16(),
 			maxHp: r.u16(),
 			mana: r.u16(),
@@ -319,15 +464,22 @@ export function decodeSnapshot(buf: ArrayBuffer): DecodedSnapshot {
 			gold: r.u16(),
 			kills: r.u8(),
 			deaths: r.u8(),
+			assists: r.u8(),
+			cs: r.u16(),
+			deadTimer: r.u8() / 4,
+			recallRemaining: r.u8() / 20,
 		});
 	}
 
 	const minionCount = r.u16();
 	const minions: SnapshotMinion[] = [];
 	for (let i = 0; i < minionCount; i += 1) {
+		const id = r.str();
+		const packed = r.u8();
 		minions.push({
-			id: r.str(),
-			team: r.u8() === 0 ? "blue" : "red",
+			id,
+			team: (packed & 1) === 0 ? "blue" : "red",
+			kind: MINION_KINDS[(packed >> 1) & 3] ?? "melee",
 			pos: { x: uqCoord(r.u16()), y: uqCoord(r.u16()) },
 			hpRatio: r.u8() / 255,
 		});
@@ -339,12 +491,189 @@ export function decodeSnapshot(buf: ArrayBuffer): DecodedSnapshot {
 		const id = r.str();
 		const hpRatio = r.u8() / 255;
 		const packed = r.u8();
+		const shieldRatio = r.u8() / 255;
+		const targetRaw = r.str();
 		towers.push({
 			id,
 			hpRatio,
 			plates: packed & 127,
 			destroyed: (packed & 128) !== 0,
+			shieldRatio,
+			targetId: targetRaw.length > 0 ? targetRaw : null,
 		});
 	}
-	return { time, phase, winner, champions, minions, towers };
+
+	const projCount = r.u8();
+	const projectiles: SnapshotProjectile[] = [];
+	for (let i = 0; i < projCount; i += 1) {
+		projectiles.push({
+			team: r.u8() === 0 ? "blue" : "red",
+			pos: { x: uqCoord(r.u16()), y: uqCoord(r.u16()) },
+			width: r.u8(),
+		});
+	}
+
+	const zoneCount = r.u8();
+	const zones: SnapshotZone[] = [];
+	for (let i = 0; i < zoneCount; i += 1) {
+		zones.push({
+			team: r.u8() === 0 ? "blue" : "red",
+			pos: { x: uqCoord(r.u16()), y: uqCoord(r.u16()) },
+			radius: r.u16(),
+		});
+	}
+
+	const fxCount = r.u8();
+	const attackFx: SnapshotFx[] = [];
+	for (let i = 0; i < fxCount; i += 1) {
+		const flags = r.u8();
+		attackFx.push({
+			team: (flags & 1) === 0 ? "blue" : "red",
+			kind: (flags & 2) !== 0 ? "bolt" : "slash",
+			from: { x: uqCoord(r.u16()), y: uqCoord(r.u16()) },
+			to: { x: uqCoord(r.u16()), y: uqCoord(r.u16()) },
+			remaining: r.u8() / 255,
+			maxLife: r.u8() / 255,
+		});
+	}
+
+	const monsterCount = r.u8();
+	const monsters: SnapshotMonster[] = [];
+	for (let i = 0; i < monsterCount; i += 1) {
+		const id = r.str();
+		const packed = r.u8();
+		monsters.push({
+			id,
+			alive: (packed & 128) !== 0,
+			kind: MONSTER_KINDS[packed & 127] ?? "scuttler",
+			pos: { x: uqCoord(r.u16()), y: uqCoord(r.u16()) },
+			hpRatio: r.u8() / 255,
+		});
+	}
+
+	const plantCount = r.u8();
+	const plants: SnapshotPlant[] = [];
+	for (let i = 0; i < plantCount; i += 1) {
+		plants.push({ id: r.str(), alive: r.u8() === 1 });
+	}
+
+	return {
+		time,
+		phase,
+		winner,
+		champions,
+		minions,
+		towers,
+		projectiles,
+		zones,
+		attackFx,
+		monsters,
+		plants,
+	};
+}
+
+export function applySnapshotToState(
+	state: GameState,
+	world: WorldState,
+	snap: DecodedSnapshot,
+): void {
+	state.time = snap.time;
+	state.phase = snap.phase;
+	state.winner = snap.winner;
+
+	for (const sc of snap.champions) {
+		const target = state.champions.find((c) => c.id === sc.id);
+		if (target) {
+			target.pos = sc.pos;
+			target.facing = sc.facing;
+			target.hp = sc.hp;
+			target.maxHp = sc.maxHp;
+			target.mana = sc.mana;
+			target.maxMana = sc.maxMana;
+			target.level = sc.level;
+			target.gold = sc.gold;
+			target.kills = sc.kills;
+			target.deaths = sc.deaths;
+			target.assists = sc.assists;
+			target.cs = sc.cs;
+			target.deadTimer = sc.deadTimer;
+			target.recallRemaining = sc.recallRemaining;
+		}
+	}
+
+	state.minions = snap.minions.map((m) => ({
+		id: m.id,
+		team: m.team,
+		lane: "mid",
+		kind: m.kind,
+		pos: m.pos,
+		hp: Math.round(m.hpRatio * 400),
+		maxHp: 400,
+		ad: 0,
+		attackRange: 0,
+		moveSpeed: 0,
+		radius: m.kind === "super" ? 24 : 18,
+		waypointIndex: 0,
+		attackCooldown: 0,
+		goldValue: 0,
+		xpValue: 0,
+		firstWaveBoost: false,
+	}));
+
+	for (const st of snap.towers) {
+		const t = state.towers.find((x) => x.id === st.id);
+		if (t) {
+			t.hp = st.hpRatio * t.maxHp;
+			t.platesRemaining = st.plates;
+			t.destroyed = st.destroyed;
+			t.shield = st.shieldRatio * t.maxHp;
+			t.targetId = st.targetId;
+		}
+	}
+
+	state.projectiles = snap.projectiles.map((p, idx) => ({
+		id: `sp_${idx}`,
+		ownerId: "",
+		team: p.team,
+		pos: p.pos,
+		origin: p.pos,
+		dir: { x: 1, y: 0 },
+		speed: 0,
+		maxRange: 0,
+		width: p.width,
+		damage: 0,
+		damageType: "magic",
+		pierceLeft: 1,
+		hitIds: [],
+	}));
+
+	state.zones = snap.zones.map((z, idx) => ({
+		id: `sz_${idx}`,
+		ownerId: "",
+		team: z.team,
+		pos: z.pos,
+		radius: z.radius,
+		remaining: 0.2,
+		damage: 0,
+		damageType: "magic",
+	}));
+
+	state.attackFx = snap.attackFx.map((fx) => ({ ...fx }));
+
+	for (const sm of snap.monsters) {
+		const jm = world.monsters.find((m) => m.id === sm.id);
+		if (jm) {
+			jm.kind = sm.kind;
+			jm.pos = sm.pos;
+			jm.hp = sm.hpRatio * jm.maxHp;
+			jm.alive = sm.alive;
+		}
+	}
+
+	for (const sp of snap.plants) {
+		const pl = world.plants.find((p) => p.id === sp.id);
+		if (pl) {
+			pl.alive = sp.alive;
+		}
+	}
 }

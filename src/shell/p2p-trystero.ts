@@ -1,6 +1,6 @@
 import { joinRoom, type Room } from "trystero";
 import { electBestHost, type HostCandidate } from "../core/host-election";
-import type { P2pLink } from "./p2p-manual";
+import { type P2pLink, toArrayBuffer } from "./p2p-manual";
 
 const FAST_NOSTR_RELAYS = [
 	"wss://relay.ditto.pub",
@@ -131,8 +131,9 @@ export class TrysteroRoomConnector {
 		});
 
 		action.onMessage((data) => {
-			if (data instanceof ArrayBuffer) {
-				handlers.onMessage(data);
+			const ab = toArrayBuffer(data);
+			if (ab) {
+				handlers.onMessage(ab);
 			}
 		});
 

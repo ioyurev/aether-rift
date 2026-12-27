@@ -48,6 +48,19 @@ function waitForIceComplete(
 	});
 }
 
+export function toArrayBuffer(data: unknown): ArrayBuffer | null {
+	if (data instanceof ArrayBuffer) {
+		return data;
+	}
+	if (ArrayBuffer.isView(data)) {
+		const view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+		const copy = new Uint8Array(view.byteLength);
+		copy.set(view);
+		return copy.buffer;
+	}
+	return null;
+}
+
 export interface P2pLink {
 	readonly role: "host" | "client";
 	send(buf: ArrayBuffer): void;
@@ -82,8 +95,9 @@ export class ManualP2pConnector {
 		};
 		ch.addEventListener("open", () => handlers.onOpen(link));
 		ch.addEventListener("message", (ev) => {
-			if (ev.data instanceof ArrayBuffer) {
-				handlers.onMessage(ev.data);
+			const ab = toArrayBuffer(ev.data);
+			if (ab) {
+				handlers.onMessage(ab);
 			}
 		});
 		ch.addEventListener("close", () => handlers.onClose("Канал P2P закрыт"));

@@ -17,6 +17,7 @@ import {
 import { dist, FOUNTAINS, MAP_WALLS } from "./core/map";
 import { createNavGrid } from "./core/navgrid";
 import {
+	applySnapshotToState,
 	type ClientInputPacket,
 	decodeClientInput,
 	decodeSnapshot,
@@ -668,23 +669,7 @@ function startMatch(
 		p2p.setSnapshotListener((buf) => {
 			try {
 				const snap = decodeSnapshot(buf);
-				state.time = snap.time;
-				state.phase = snap.phase;
-				state.winner = snap.winner;
-				for (const sc of snap.champions) {
-					const target = state.champions.find((c) => c.id === sc.id);
-					if (target) {
-						target.pos = sc.pos;
-						target.hp = sc.hp;
-						target.maxHp = sc.maxHp;
-						target.mana = sc.mana;
-						target.maxMana = sc.maxMana;
-						target.level = sc.level;
-						target.gold = sc.gold;
-						target.kills = sc.kills;
-						target.deaths = sc.deaths;
-					}
-				}
+				applySnapshotToState(state, world, snap);
 			} catch {
 				// ignore malformed snapshot
 			}
@@ -825,7 +810,7 @@ function startMatch(
 			netSendAcc += dt;
 			if (netSendAcc >= 0.05) {
 				netSendAcc = 0;
-				p2p.link.send(encodeSnapshotForTeam(state, vision, enemyTeam));
+				p2p.link.send(encodeSnapshotForTeam(state, world, vision, enemyTeam));
 			}
 		}
 		const rtt = p2p?.getRttMs() ?? 0;

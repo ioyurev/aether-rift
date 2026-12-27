@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { createWorldState } from "../src/core/jungle";
 import {
+	applySnapshotToState,
 	decodeClientInput,
 	decodeSnapshot,
 	encodeClientInput,
@@ -51,18 +53,41 @@ describe("Binary P2P protocol codec", () => {
 		red.pos = { x: 3600, y: 400 };
 		const vision = createVisionState();
 
+		const world = createWorldState();
 		const hiddenSnap = decodeSnapshot(
-			encodeSnapshotForTeam(state, vision, "blue"),
+			encodeSnapshotForTeam(state, world, vision, "blue"),
 		);
 		expect(hiddenSnap.champions.map((c) => c.id)).toEqual(["blue_p"]);
+		expect(hiddenSnap.monsters.length).toBe(world.monsters.length);
+		expect(hiddenSnap.plants.length).toBe(world.plants.length);
 
 		red.pos = { x: 450, y: 3550 };
+		state.attackFx.push({
+			from: { x: 300, y: 3700 },
+			to: { x: 450, y: 3550 },
+			kind: "bolt",
+			team: "blue",
+			remaining: 0.2,
+			maxLife: 0.2,
+		});
 		const visibleSnap = decodeSnapshot(
-			encodeSnapshotForTeam(state, vision, "blue"),
+			encodeSnapshotForTeam(state, world, vision, "blue"),
 		);
 		expect(visibleSnap.champions.map((c) => c.id).sort()).toEqual([
 			"blue_p",
 			"red_hidden",
 		]);
+		expect(visibleSnap.attackFx.length).toBe(1);
+
+		const clientState = createMatchState([
+			{ id: "blue_p", specId: "thorn", team: "blue", role: "top" },
+			{ id: "red_hidden", specId: "kaelin", team: "red", role: "jungle" },
+		]);
+		const clientWorld = createWorldState();
+		applySnapshotToState(clientState, clientWorld, visibleSnap);
+		expect(clientState.attackFx.length).toBe(1);
+		expect(
+			clientState.champions.find((c) => c.id === "red_hidden")?.pos.x,
+		).toBeCloseTo(450, 0);
 	});
 });

@@ -88,7 +88,7 @@ function isInBush(pos: Vec2, bushes: readonly BushZone[]): BushZone | null {
 	return null;
 }
 
-function isPositionVisibleToTeam(
+export function isPositionVisibleToTeam(
 	state: GameState,
 	vision: VisionState,
 	pos: Vec2,
