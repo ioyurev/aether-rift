@@ -1,6 +1,7 @@
 import { joinRoom, type Room } from "trystero";
 import { electBestHost, type HostCandidate } from "../core/host-election";
 import { type P2pLink, toArrayBuffer } from "./p2p-manual";
+import { fetchTurnIceServers, WsRoomRelay } from "./ws-relay";
 
 const FAST_NOSTR_RELAYS = [
 	"wss://relay.ditto.pub",
@@ -12,11 +13,15 @@ const FAST_NOSTR_RELAYS = [
 	"wss://soloco.nl",
 ];
 
+export type TransportMode = "webrtc" | "webrtc-turn" | "ws-relay";
+
 interface TrysteroHandlers {
+	readonly relayUrl?: string;
 	readonly onOpen: (link: P2pLink) => void;
 	readonly onMessage: (buf: ArrayBuffer) => void;
 	readonly onClose: (reason: string) => void;
 	readonly onRtt?: (ms: number) => void;
+	readonly onTransport?: (mode: TransportMode) => void;
 	readonly onRoomMessage?: (peerId: string, json: string) => void;
 	readonly onPeerJoined?: (peerId: string) => void;
 	readonly onPeerLeft?: (peerId: string) => void;
@@ -25,12 +30,18 @@ interface TrysteroHandlers {
 
 export class TrysteroRoomConnector {
 	private room: Room | null = null;
+	private wsRelay = new WsRoomRelay();
 	private pingTimer: number | null = null;
 	private sendRoomFn: ((json: string, target?: string) => void) | null = null;
 	private selfId = "";
+	private transportMode: TransportMode = "webrtc";
 
 	getSelfId(): string {
 		return this.selfId;
+	}
+
+	getTransportMode(): TransportMode {
+		return this.transportMode;
 	}
 
 	sendRoomJson(json: string, targetPeerId?: string): void {
@@ -69,15 +80,45 @@ export class TrysteroRoomConnector {
 		if (normalized.length < 3) {
 			throw new Error("Код комнаты должен содержать минимум 3 символа");
 		}
+		const turnServers = handlers.relayUrl
+			? await fetchTurnIceServers(handlers.relayUrl)
+			: [];
+		const hasTurn = turnServers.length > 0;
+		this.transportMode = hasTurn ? "webrtc-turn" : "webrtc";
+		handlers.onTransport?.(this.transportMode);
+
 		const room = joinRoom(
 			{
 				appId: "aether-rift-p2p-v1",
 				relayConfig: { urls: FAST_NOSTR_RELAYS, redundancy: 4 },
+				...(hasTurn ? { turnConfig: turnServers } : {}),
 			},
 			normalized,
 		);
 		this.room = room;
+
+		const peers = new Set<string>();
+		let useWsFallback = false;
+		let electedRole: "host" | "client" = requestedRole;
+		let opened = false;
+		let localCandidate: HostCandidate | null = null;
+		let remoteCandidate: HostCandidate | null = null;
+		let electRetryTimer: number | null = null;
+
+		const activateWsFallback = (): void => {
+			if (!this.wsRelay.isConnected() || useWsFallback) {
+				return;
+			}
+			useWsFallback = true;
+			this.transportMode = "ws-relay";
+			handlers.onTransport?.("ws-relay");
+		};
+
 		room.onError((err) => {
+			if (this.wsRelay.isConnected()) {
+				activateWsFallback();
+				return;
+			}
 			handlers.onError?.(err.message);
 		});
 		const action = room.makeAction<ArrayBuffer>("aether");
@@ -86,15 +127,13 @@ export class TrysteroRoomConnector {
 		const self = await room.getSelf();
 		this.selfId = self.peerId;
 		this.sendRoomFn = (json, target) => {
-			void roomAction.send(json, target ? { target } : undefined);
+			if (useWsFallback || (this.wsRelay.isConnected() && peers.size === 0)) {
+				this.wsRelay.sendRoomJson(json, target);
+			}
+			if (peers.size > 0) {
+				void roomAction.send(json, target ? { target } : undefined);
+			}
 		};
-
-		const peers = new Set<string>();
-		let electedRole: "host" | "client" = requestedRole;
-		let opened = false;
-		let localCandidate: HostCandidate | null = null;
-		let remoteCandidate: HostCandidate | null = null;
-		let electRetryTimer: number | null = null;
 
 		const stopElectRetry = (): void => {
 			if (electRetryTimer !== null) {
@@ -113,6 +152,13 @@ export class TrysteroRoomConnector {
 			const link: P2pLink = {
 				role,
 				send: (buf) => {
+					if (
+						useWsFallback ||
+						(this.wsRelay.isConnected() && peers.size === 0)
+					) {
+						this.wsRelay.sendBinary(buf);
+						return;
+					}
 					void action.send(buf);
 				},
 				close: () => {
@@ -231,6 +277,40 @@ export class TrysteroRoomConnector {
 			}
 		});
 
+		if (handlers.relayUrl) {
+			this.wsRelay.connect(handlers.relayUrl, normalized, self.peerId, {
+				onPeerJoin: (peerId) => {
+					handlers.onPeerJoined?.(peerId);
+					if (!autoElectHost) {
+						openLink(requestedRole);
+					}
+				},
+				onPeerLeave: (peerId) => {
+					if (peers.size === 0) {
+						handlers.onPeerLeft?.(peerId);
+					}
+				},
+				onRoomMessage: (fromPeer, json) => {
+					handlers.onRoomMessage?.(fromPeer, json);
+				},
+				onBinary: (buf) => {
+					if (useWsFallback || peers.size === 0) {
+						handlers.onMessage(buf);
+					}
+				},
+				onOpenState: (ok) => {
+					if (ok && requestedRole === "client" && !autoElectHost) {
+						window.setTimeout(() => {
+							if (peers.size === 0 && this.wsRelay.isConnected()) {
+								activateWsFallback();
+								openLink("client");
+							}
+						}, 3500);
+					}
+				},
+			});
+		}
+
 		if (requestedRole === "host" && !autoElectHost) {
 			openLink("host");
 		}
@@ -242,6 +322,7 @@ export class TrysteroRoomConnector {
 			window.clearInterval(this.pingTimer);
 			this.pingTimer = null;
 		}
+		this.wsRelay.close();
 		if (this.room) {
 			const current = this.room;
 			this.room = null;

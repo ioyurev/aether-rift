@@ -1,5 +1,10 @@
 import { ManualP2pConnector, type P2pLink } from "./p2p-manual";
-import { TrysteroRoomConnector } from "./p2p-trystero";
+import { type TransportMode, TrysteroRoomConnector } from "./p2p-trystero";
+import {
+	fetchTurnIceServers,
+	loadSavedRelayUrl,
+	saveRelayUrl,
+} from "./ws-relay";
 
 interface LobbyCallbacks {
 	readonly onConnected: (link: P2pLink) => void;
@@ -11,6 +16,7 @@ interface LobbyCallbacks {
 	readonly onRoomMessage?: (peerId: string, json: string) => void;
 	readonly onPeerJoined?: (peerId: string) => void;
 	readonly onPeerLeft?: (peerId: string) => void;
+	readonly onTransport?: (mode: TransportMode) => void;
 	readonly onMessage: (buf: ArrayBuffer) => void;
 	readonly onClosed: (reason: string) => void;
 	readonly onRtt?: (ms: number) => void;
@@ -76,6 +82,42 @@ export class P2pLobbyPanel {
 		autoHostWrap.append(autoHostCheck, autoHostText);
 
 		roomRow.append(roomInput, createRoomBtn, joinRoomBtn, autoHostWrap);
+
+		const relayDetails = document.createElement("details");
+		relayDetails.className = "manual-sdp";
+		const relaySummary = document.createElement("summary");
+		relaySummary.textContent =
+			"TURN / WebSocket-релей Cloudflare (для мобильного NAT и разных сетей)";
+		const relayRow = document.createElement("div");
+		relayRow.className = "picker-row";
+		const relayInput = document.createElement("input");
+		relayInput.id = "p2p-relay-url";
+		relayInput.name = "relayUrl";
+		relayInput.type = "url";
+		relayInput.className = "room-input room-chat-input";
+		relayInput.placeholder = "https://aether-rift-relay.<имя>.workers.dev";
+		relayInput.value = loadSavedRelayUrl();
+		const relayTestBtn = document.createElement("button");
+		relayTestBtn.type = "button";
+		relayTestBtn.className = "btn btn-sm";
+		relayTestBtn.textContent = "Проверить";
+		relayTestBtn.addEventListener("click", () => {
+			const clean = saveRelayUrl(relayInput.value);
+			relayInput.value = clean;
+			if (!clean) {
+				this.statusEl.textContent = "URL релея очищен (режим только STUN).";
+				return;
+			}
+			this.statusEl.textContent = "Проверка релея...";
+			void fetchTurnIceServers(clean).then((servers) => {
+				this.statusEl.textContent =
+					servers.length > 0
+						? `Релей готов: получено ${servers.length} TURN/STUN-серверов.`
+						: "Worker доступен для WS-релея (TURN-секреты не настроены).";
+			});
+		});
+		relayRow.append(relayInput, relayTestBtn);
+		relayDetails.append(relaySummary, relayRow);
 
 		const manualDetails = document.createElement("details");
 		manualDetails.className = "manual-sdp";
@@ -202,7 +244,11 @@ export class P2pLobbyPanel {
 		createRoomBtn.addEventListener("click", () => {
 			const code = roomInput.value.trim().toUpperCase() || generateRoomCode();
 			roomInput.value = code;
-			const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
+			const relayUrl = saveRelayUrl(relayInput.value);
+			const relayParam = relayUrl
+				? `&relay=${encodeURIComponent(relayUrl)}`
+				: "";
+			const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${code}${relayParam}`;
 			void navigator.clipboard?.writeText(inviteUrl);
 			const auto = autoHostCheck.checked;
 			this.statusEl.textContent = auto
@@ -211,6 +257,7 @@ export class P2pLobbyPanel {
 			void this.trystero
 				.connect(code, "host", auto, {
 					...handlers,
+					relayUrl,
 					onOpen: (link) => {
 						if (callbacks.onEnterRoom) {
 							callbacks.onEnterRoom(code, link, this.trystero);
@@ -219,11 +266,15 @@ export class P2pLobbyPanel {
 						}
 					},
 					onRtt: callbacks.onRtt,
+					onTransport: callbacks.onTransport,
 					onRoomMessage: callbacks.onRoomMessage,
 					onPeerJoined: callbacks.onPeerJoined,
 					onPeerLeft: callbacks.onPeerLeft,
 					onError: (msg) => {
-						this.statusEl.textContent = `Ошибка сети: ${msg}`;
+						this.statusEl.textContent =
+							!relayUrl && /TURN/i.test(msg)
+								? "Прямой WebRTC заблокирован мобильным/строгим NAT: укажите URL Cloudflare Worker ниже или откройте игру в одной Wi-Fi сети."
+								: `Ошибка сети: ${msg}`;
 					},
 				})
 				.catch((err: unknown) => {
@@ -237,6 +288,7 @@ export class P2pLobbyPanel {
 				this.statusEl.textContent = "Введите код комнаты от друга.";
 				return;
 			}
+			const relayUrl = saveRelayUrl(relayInput.value);
 			const auto = autoHostCheck.checked;
 			this.statusEl.textContent = auto
 				? `Вход в ${code} (автовыбор хоста)...`
@@ -244,6 +296,7 @@ export class P2pLobbyPanel {
 			void this.trystero
 				.connect(code, "client", auto, {
 					...handlers,
+					relayUrl,
 					onOpen: (link) => {
 						if (callbacks.onEnterRoom) {
 							callbacks.onEnterRoom(code, link, this.trystero);
@@ -252,11 +305,15 @@ export class P2pLobbyPanel {
 						}
 					},
 					onRtt: callbacks.onRtt,
+					onTransport: callbacks.onTransport,
 					onRoomMessage: callbacks.onRoomMessage,
 					onPeerJoined: callbacks.onPeerJoined,
 					onPeerLeft: callbacks.onPeerLeft,
 					onError: (msg) => {
-						this.statusEl.textContent = `Ошибка сети: ${msg}`;
+						this.statusEl.textContent =
+							!relayUrl && /TURN/i.test(msg)
+								? "Прямой WebRTC заблокирован мобильным/строгим NAT: укажите URL Cloudflare Worker ниже или откройте игру в одной Wi-Fi сети."
+								: `Ошибка сети: ${msg}`;
 					},
 				})
 				.catch((err: unknown) => {
@@ -265,6 +322,12 @@ export class P2pLobbyPanel {
 		});
 
 		manualDetails.append(row, this.outBox, this.inBox);
-		this.root.append(heading, roomRow, this.statusEl, manualDetails);
+		this.root.append(
+			heading,
+			roomRow,
+			this.statusEl,
+			relayDetails,
+			manualDetails,
+		);
 	}
 }

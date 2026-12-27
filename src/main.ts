@@ -561,6 +561,7 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 			netCloseReason = null;
 			netRttMs = 0;
 			myPeerId = trystero.getSelfId();
+			roomPanel.setTransportLabel(trystero.getTransportMode());
 			const heroForRoom = selectedSpec ?? "thorn";
 			stopRoomSyncTimer();
 			if (link.role === "host") {
@@ -685,6 +686,9 @@ function mountShell(root: HTMLElement, strings: Readonly<UiStrings>): void {
 		onClosed: (reason) => {
 			netCloseReason = reason;
 			remoteInput = null;
+		},
+		onTransport: (mode) => {
+			roomPanel.setTransportLabel(mode);
 		},
 		onRtt: (ms) => {
 			netRttMs = ms;

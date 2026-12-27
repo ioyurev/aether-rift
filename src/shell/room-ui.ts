@@ -34,6 +34,7 @@ const ROLE_LABELS: Readonly<Record<string, string>> = {
 export class RoomWaitingPanel {
 	readonly root: HTMLElement;
 	private readonly titleEl: HTMLHeadingElement;
+	private readonly transportEl: HTMLSpanElement;
 	private readonly versionWarnEl: HTMLDivElement;
 	private readonly statusEl: HTMLParagraphElement;
 	private readonly teamsEl: HTMLDivElement;
@@ -60,12 +61,15 @@ export class RoomWaitingPanel {
 		head.className = "shop-header";
 		this.titleEl = document.createElement("h2");
 		this.titleEl.style.margin = "0";
+		this.transportEl = document.createElement("span");
+		this.transportEl.className = "net-pill is-good";
+		this.transportEl.textContent = "WebRTC";
 		const leaveBtn = document.createElement("button");
 		leaveBtn.type = "button";
 		leaveBtn.className = "btn btn-sm";
 		leaveBtn.textContent = "Выйти";
 		leaveBtn.addEventListener("click", () => callbacks.onLeave());
-		head.append(this.titleEl, leaveBtn);
+		head.append(this.titleEl, this.transportEl, leaveBtn);
 
 		const topBar = document.createElement("div");
 		topBar.className = "picker-row";
@@ -191,6 +195,15 @@ export class RoomWaitingPanel {
 			chatBox,
 		);
 		this.root.append(card);
+	}
+
+	setTransportLabel(mode: "webrtc" | "webrtc-turn" | "ws-relay"): void {
+		this.transportEl.textContent =
+			mode === "ws-relay"
+				? "WS-релей"
+				: mode === "webrtc-turn"
+					? "WebRTC + TURN"
+					: "WebRTC P2P";
 	}
 
 	render(

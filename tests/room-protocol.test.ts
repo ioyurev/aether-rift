@@ -50,4 +50,15 @@ describe("Canonical 10-slot pre-match P2P room", () => {
 		removePeerFromRoom(room, "peer_2");
 		expect(room.slots.filter((s) => s.peerId !== null).length).toBe(1);
 	});
+
+	it("normalizes relay base URLs cleanly without trailing slashes", async () => {
+		const { normalizeRelayBaseUrl } = await import("../src/shell/ws-relay");
+		expect(normalizeRelayBaseUrl("aether-rift.workers.dev/")).toBe(
+			"https://aether-rift.workers.dev",
+		);
+		expect(normalizeRelayBaseUrl("https://relay.example.com///")).toBe(
+			"https://relay.example.com",
+		);
+		expect(normalizeRelayBaseUrl("   ")).toBe("");
+	});
 });
